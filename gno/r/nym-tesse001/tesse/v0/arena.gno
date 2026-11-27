@@ -21,7 +21,10 @@ import (
 	"chain/runtime"
 	"strconv"
 
+	"strings"
+
 	"gno.land/p/nt/avl/v0"
+	"gno.land/p/nt/markdown/sanitize/v0"
 	"gno.land/p/nt/seqid/v0"
 	ts "gno.land/p/nym-tesse001/tesse/v0"
 )
@@ -33,10 +36,16 @@ const (
 	MaxOpenPerCreator       = 3  // unjoined matches one address may have at a time
 )
 
+// admin is the deployer (tesse-orch). Its ONLY power is SetWebBoardURL, a
+// cosmetic link; it cannot touch matches, moves or the leaderboard.
+const admin = address("g18t26a085uy3cz5eq9sq5przpewtu0pjl8s8a22")
+
 var (
 	matches       avl.Tree // match ID -> *ts.Match. NEVER hand these pointers out.
+	openIndex     avl.Tree // match ID -> true, for matches waiting for Player 2
 	openByCreator avl.Tree // Player1 address -> int (unjoined matches)
 	idGen         seqid.ID
+	webBoardURL   = "https://deyoungjohn.github.io/tesse/" // Direct Play board (Phase 6)
 )
 
 // ---------------------------------------------------------------------------
@@ -149,6 +158,7 @@ func CreateMatch(cur realm, mode uint8, stance uint8, delegate address, timeoutB
 	m.ID = id
 
 	matches.Set(id, m)
+	openIndex.Set(id, true)
 	setOpenCount(p1, openCount(p1)+1)
 	notePlayer(p1)
 	counters.Created++
@@ -165,6 +175,7 @@ func JoinMatch(cur realm, matchID string, mode uint8, stance uint8, delegate add
 	p2 := caller(cur)
 	m.Join(p2, delegate, ts.PlayMode(mode), ts.Stance(stance), runtime.ChainHeight())
 
+	openIndex.Remove(matchID)
 	setOpenCount(m.Player1, openCount(m.Player1)-1)
 	notePlayer(p2)
 	noteStarted(m)
@@ -182,6 +193,7 @@ func CancelMatch(cur realm, matchID string) {
 		panic("match already started")
 	}
 	matches.Remove(matchID)
+	openIndex.Remove(matchID)
 	setOpenCount(m.Player1, openCount(m.Player1)-1)
 	counters.Cancelled++
 	chain.Emit("MatchCancelled", "id", matchID)
@@ -245,6 +257,23 @@ func PruneMatch(cur realm, matchID string) {
 	counters.Pruned++
 	chain.Emit("MatchPruned", "id", matchID, "by", caller(cur).String())
 }
+
+// SetWebBoardURL points the "Open 1-Click Direct Play Board" button at the
+// hosted web client. Admin only; must be an https URL.
+func SetWebBoardURL(cur realm, url string) {
+	if caller(cur) != admin {
+		panic("admin only")
+	}
+	if len(url) > 200 || !strings.HasPrefix(url, "https://") || sanitize.URL(url) != url ||
+		strings.ContainsAny(url, " \t\r\n\"'<>`|") {
+		panic("invalid url")
+	}
+	webBoardURL = url
+	chain.Emit("WebBoardURLUpdated", "url", url)
+}
+
+// WebBoardURL returns the Direct Play web client URL.
+func WebBoardURL() string { return webBoardURL }
 
 // ---------------------------------------------------------------------------
 // Read API (non-crossing). Everything returned is a value copy, safe to give

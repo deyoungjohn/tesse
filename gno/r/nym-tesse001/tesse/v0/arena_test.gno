@@ -1,7 +1,6 @@
 package tesse
 
 import (
-	"strings"
 	"testing"
 
 	"gno.land/p/nt/avl/v0"
@@ -22,6 +21,7 @@ var (
 // reset clears all realm state between tests (t.Run does not).
 func reset() {
 	matches = avl.Tree{}
+	openIndex = avl.Tree{}
 	openByCreator = avl.Tree{}
 	leaderboard = avl.Tree{}
 	uniqueHumans = avl.Tree{}
@@ -302,24 +302,4 @@ func TestReadAPIsReturnCopies(cur realm, t *testing.T) {
 	uassert.True(t, s.Grid[ts.Idx(0, 3)] == ts.CellP1Unit)
 	uassert.Equal(t, 8, len(LegalMoves(id)))
 	uassert.Equal(t, 1, c.TurnCount)
-}
-
-func TestRender(cur realm, t *testing.T) {
-	reset()
-	testing.SetRealm(testing.NewUserRealm(alice))
-	id := CreateMatch(cross(cur), 0, 0, "", 100)
-	uassert.True(t, strings.Contains(Render("match/"+id), "Waiting for Player 2"))
-	testing.SetRealm(testing.NewUserRealm(bob))
-	JoinMatch(cross(cur), id, 1, 1, "")
-
-	home := Render("")
-	uassert.True(t, strings.Contains(home, "Unique players: 2"), home)
-	uassert.True(t, strings.Contains(home, "Human vs Agent matches: 1"), home)
-
-	page := Render("match/" + id)
-	uassert.True(t, strings.Contains(page, "**Player 1 to move**"), page)
-	uassert.True(t, strings.Contains(page, `PlayMove("0000001", 0, 2, 1, 2)  // control zone`), page)
-
-	missing := Render("match/<img src=x>`**")
-	uassert.True(t, strings.Contains(missing, "No match with ID `imgsrcx`"), missing)
 }

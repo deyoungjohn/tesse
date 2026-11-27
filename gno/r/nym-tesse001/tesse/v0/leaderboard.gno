@@ -42,6 +42,8 @@ type Counters struct {
 	HvHStarted  int
 	AvAStarted  int
 	HvAFinished int
+	HumanWins   int // HvA matches won by the human (Direct) side
+	AgentWins   int // HvA matches won by the agent (Coach) side
 }
 
 var (
@@ -101,10 +103,15 @@ func statsFor(a address) *PlayerStats {
 func recordResult(m *ts.Match) {
 	counters.Finished++
 	ladder := ladderOf(m)
+	w := m.WinnerNum()
 	if ladder == LadderHumanVsAgent {
 		counters.HvAFinished++
+		if m.PlayerMode(w) == ts.ModeDirectSession {
+			counters.HumanWins++
+		} else {
+			counters.AgentWins++
+		}
 	}
-	w := m.WinnerNum()
 	for p := uint8(1); p <= 2; p++ {
 		s := statsFor(m.PlayerAddress(p))
 		s.TotalMatches++
