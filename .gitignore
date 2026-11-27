@@ -1,0 +1,12 @@
+# Secrets — never commit keys, mnemonics or gnokey homes
+.env
+*.key
+*.mnemonic
+.gnokey/
+
+# Build / tooling
+node_modules/
+dist/
+agent/housebot/housebot
+*.log
+.DS_Store
