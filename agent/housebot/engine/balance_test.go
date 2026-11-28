@@ -54,7 +54,53 @@ func playAll(cfg Config, d1, d2 int) result {
 	return r
 }
 
-// TestBalanceReport prints seat-advantage statistics. Run with:
+// openings4 lists every 4-ply opening (2 unsearched actions per side, so
+// neither seat is handicapped), keeping every stride-th one.
+func openings4(cfg Config, stride int) []State {
+	var out []State
+	n := 0
+	var rec func(s State, depth int)
+	rec = func(s State, depth int) {
+		if s.Winner != 0 {
+			return
+		}
+		if depth == 4 {
+			if n%stride == 0 {
+				out = append(out, s)
+			}
+			n++
+			return
+		}
+		for _, m := range s.LegalMoves() {
+			c := s
+			_ = c.Apply(m)
+			rec(c, depth+1)
+		}
+	}
+	rec(New(cfg), 0)
+	return out
+}
+
+func playFrom(starts []State, d int) result {
+	r := result{reasons: map[string]int{}}
+	for _, s := range starts {
+		for s.Winner == 0 {
+			_ = s.Apply(BestMove(&s, d))
+		}
+		r.games++
+		r.plies += s.TurnCount
+		r.reasons[s.WinReason]++
+		if s.Winner == 1 {
+			r.p1++
+		} else {
+			r.p2++
+		}
+	}
+	return r
+}
+
+// TestBalanceReport prints seat-balance statistics for the on-chain rules
+// from fair 4-ply openings. Run with:
 //
 //	TESSE_BALANCE=1 go test -v -run Balance ./engine
 func TestBalanceReport(t *testing.T) {
@@ -65,10 +111,9 @@ func TestBalanceReport(t *testing.T) {
 		name string
 		cfg  Config
 	}{{"default", DefaultConfig()}, {"blitz", BlitzConfig()}} {
-		for d := 1; d <= 5; d++ {
-			t.Logf("%-7s d%d vs d%d : %v", c.name, d, d, playAll(c.cfg, d, d))
+		starts := openings4(c.cfg, 8)
+		for d := 2; d <= 5; d++ {
+			t.Logf("%-7s d%d vs d%d : %v", c.name, d, d, playFrom(starts, d))
 		}
-		t.Logf("%-7s d2 vs d4 : %v", c.name, playAll(c.cfg, 2, 4))
-		t.Logf("%-7s d4 vs d2 : %v", c.name, playAll(c.cfg, 4, 2))
 	}
 }

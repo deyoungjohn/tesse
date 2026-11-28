@@ -602,3 +602,52 @@ func TestMoveCallFormat(t *testing.T) {
 	uassert.Equal(t, `PlayMove("0000007", 1, 2, 2, 2)`, MoveCall("0000007", Move{1, 2, 2, 2, false}))
 	uassert.Equal(t, `Fortify("0000007", 2, 2)`, MoveCall("0000007", Move{2, 2, 2, 2, true}))
 }
+
+// ---------------------------------------------------------------------------
+// Territory score (tiebreak)
+
+func TestTerritoryAccrues(t *testing.T) {
+	m := newStarted()
+	m.ApplyMove(1, 0, 2, 1, 2, 20) // P1 now holds 1 CZ square: banks 1
+	uassert.Equal(t, 1, m.P1Score)
+	uassert.Equal(t, 0, m.P2Score)
+	m.ApplyMove(2, 4, 1, 4, 0, 21) // P2 holds none: banks 0
+	m.ApplyFortify(1, 0, 1, 22)    // fortify still banks P1's 1 CZ square
+	uassert.Equal(t, 2, m.P1Score)
+	uassert.Equal(t, 0, m.P2Score)
+	v := m.View() // P2 to move
+	uassert.Equal(t, 0, v.MyScore)
+	uassert.Equal(t, 2, v.OppScore)
+	uassert.True(t, strings.HasPrefix(m.RenderBoardMarkdown(), "**Territory Score: P1 2 – P2 0**\n\n"), m.RenderBoardMarkdown())
+}
+
+func TestTiebreakTerritoryBeatsCurrentControl(t *testing.T) {
+	// P2 holds more of the Control Zone at the cap (1 vs 0, short of a
+	// control win), but P1 banked more territory over the match: P1 wins.
+	m := tiebreakSetup()
+	m.P1Score, m.P2Score = 9, 4
+	put(m, 0, 0, CellP1Unit)
+	put(m, 2, 2, CellP2Unit)
+	put(m, 4, 4, CellP2Unit)
+	m.ApplyMove(1, 0, 0, 1, 0, 40)
+	uassert.Equal(t, "tiebreak", m.WinReason)
+	uassert.Equal(t, alice, m.Winner)
+
+	// Equal territory falls through to current control (P2 holds 1).
+	m2 := tiebreakSetup()
+	m2.P1Score, m2.P2Score = 5, 5
+	put(m2, 0, 0, CellP1Unit)
+	put(m2, 2, 2, CellP2Unit)
+	put(m2, 4, 4, CellP2Unit)
+	m2.ApplyMove(1, 0, 0, 1, 0, 40)
+	uassert.Equal(t, bob, m2.Winner)
+}
+
+func TestTerritoryNotBankedOnElimination(t *testing.T) {
+	m := crafted()
+	put(m, 1, 2, CellP1Unit)
+	put(m, 2, 2, CellP2Unit)
+	m.ApplyMove(1, 1, 2, 2, 2, 30)
+	uassert.Equal(t, "elimination", m.WinReason)
+	uassert.Equal(t, 0, m.P1Score)
+}

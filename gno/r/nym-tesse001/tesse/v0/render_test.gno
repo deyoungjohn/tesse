@@ -160,3 +160,21 @@ func TestSetWebBoardURL(cur realm, t *testing.T) {
 	has(t, Render(""), `href="https://tesse.example/play/"`)
 	SetWebBoardURL(cross(cur), "https://deyoungjohn.github.io/tesse/")
 }
+
+func TestRenderLiveTerritoryScore(cur realm, t *testing.T) {
+	reset()
+	testing.SetRealm(testing.NewUserRealm(alice))
+	id := CreateMatch(cross(cur), 0, 0, "", 100)
+	testing.SetRealm(testing.NewUserRealm(bob))
+	JoinMatch(cross(cur), id, 1, 0, "")
+	has(t, Render("match/"+id), "**Territory Score: P1 0 – P2 0**")
+
+	testing.SetRealm(testing.NewUserRealm(alice))
+	PlayMove(cross(cur), id, 0, 2, 1, 2) // P1 steps onto the Control Zone
+	testing.SetRealm(testing.NewUserRealm(bob))
+	PlayMove(cross(cur), id, 4, 2, 3, 2) // so does P2
+	testing.SetRealm(testing.NewUserRealm(alice))
+	PlayMove(cross(cur), id, 0, 1, 1, 1) // P1 holds its square: banks again
+	has(t, Render("match/"+id), "**Territory Score: P1 2 – P2 1**")
+	has(t, Render("rules"), "Territory Score")
+}

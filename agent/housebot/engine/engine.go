@@ -35,9 +35,8 @@ type Config struct {
 	MaxTurns  int
 	TieWinner uint8 // who wins a full tie at MaxTurns (0 means the default, Player 2)
 
-	// Experimental rule variants (balance research; off = on-chain rules).
-	ScoreTiebreak   bool // V1: mover banks Control(mover) after each action; tiebreak on total
-	MoverControlWin bool // V2: the mover wins immediately on reaching control dominance
+	// Experimental (balance research only; false = on-chain rules).
+	MoverControlWin bool // the mover wins immediately on reaching control dominance
 }
 
 func DefaultConfig() Config { return Config{Obstacles: [][2]int{{2, 0}, {2, 4}}, MaxTurns: 16} }
@@ -47,16 +46,16 @@ func BlitzConfig() Config {
 
 // State is a full game position. It is a plain value: copy it freely.
 type State struct {
-	Grid              [25]Cell
-	Turn              uint8 // 1 or 2
-	TurnCount         int
-	MaxTurns          int
-	TieWinner         uint8
-	ScoreTB, MoverWin bool   // experimental variant flags (see Config)
-	Score             [3]int // V1 banked Control points, indexed by player
-	FortCooldown      [3]int // indexed by player 1, 2
-	Winner            uint8  // 0 while active
-	WinReason         string
+	Grid         [25]Cell
+	Turn         uint8 // 1 or 2
+	TurnCount    int
+	MaxTurns     int
+	TieWinner    uint8
+	MoverWin     bool   // experimental (see Config)
+	Score        [3]int // banked territory, indexed by player (the first tiebreak)
+	FortCooldown [3]int // indexed by player 1, 2
+	Winner       uint8  // 0 while active
+	WinReason    string
 }
 
 var (
@@ -104,7 +103,7 @@ func fortCell(p uint8) Cell {
 // New returns the starting position (Player 2 already seated).
 func New(cfg Config) State {
 	s := State{Turn: 1, MaxTurns: cfg.MaxTurns, TieWinner: cfg.TieWinner}
-	s.ScoreTB, s.MoverWin = cfg.ScoreTiebreak, cfg.MoverControlWin
+	s.MoverWin = cfg.MoverControlWin
 	for _, o := range cfg.Obstacles {
 		s.Grid[Idx(o[0], o[1])] = Blocked
 	}
@@ -247,9 +246,7 @@ func (s *State) endAction() {
 		s.Winner, s.WinReason = mover, "elimination"
 		return
 	}
-	if s.ScoreTB {
-		s.Score[mover] += s.Control(mover)
-	}
+	s.Score[mover] += s.Control(mover) // territory: bank current Control Zone count
 	if s.MoverWin && s.TurnCount >= ControlWinMinTurn {
 		mine, theirs := s.Control(mover), s.Control(next)
 		if mine >= ControlWinMinTiles && mine > theirs {
@@ -284,7 +281,7 @@ func (s *State) endAction() {
 }
 
 func (s *State) tiebreak() uint8 {
-	if s.ScoreTB && s.Score[1] != s.Score[2] {
+	if s.Score[1] != s.Score[2] {
 		if s.Score[1] > s.Score[2] {
 			return 1
 		}

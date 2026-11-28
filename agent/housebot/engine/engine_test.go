@@ -14,7 +14,8 @@ func enc(s *State) string {
 		b.WriteString(strconv.Itoa(int(c)))
 	}
 	return b.String() + " " + strconv.Itoa(int(s.Turn)) + " " + strconv.Itoa(s.TurnCount) + " " +
-		strconv.Itoa(s.FortCooldown[1]) + " " + strconv.Itoa(s.FortCooldown[2])
+		strconv.Itoa(s.FortCooldown[1]) + " " + strconv.Itoa(s.FortCooldown[2]) + " " +
+		strconv.Itoa(s.Score[1]) + " " + strconv.Itoa(s.Score[2])
 }
 
 func mvs(m Move) string {
@@ -57,26 +58,26 @@ func TestParityWithGnoEngine(t *testing.T) {
 			}
 		case "POS":
 			positions++
-			if got := enc(&s); got != strings.Join(fields[1:6], " ") {
-				t.Fatalf("line %d: state %q, gno %q", line, got, strings.Join(fields[1:6], " "))
+			if got := enc(&s); got != strings.Join(fields[1:8], " ") {
+				t.Fatalf("line %d: state %q, gno %q", line, got, strings.Join(fields[1:8], " "))
 			}
 			var parts []string
 			for _, m := range s.LegalMoves() {
 				parts = append(parts, mvs(m))
 			}
-			if got := strings.Join(parts, ","); got != fields[6] {
-				t.Fatalf("line %d: legal moves\n go  %s\n gno %s", line, got, fields[6])
+			if got := strings.Join(parts, ","); got != fields[8] {
+				t.Fatalf("line %d: legal moves\n go  %s\n gno %s", line, got, fields[8])
 			}
 		case "PLAY":
 			if err := s.Apply(parseMove(t, fields[1])); err != nil {
 				t.Fatalf("line %d: %v", line, err)
 			}
 		case "END":
-			if got := enc(&s); got != strings.Join(fields[1:6], " ") {
-				t.Fatalf("line %d: final state %q, gno %q", line, got, strings.Join(fields[1:6], " "))
+			if got := enc(&s); got != strings.Join(fields[1:8], " ") {
+				t.Fatalf("line %d: final state %q, gno %q", line, got, strings.Join(fields[1:8], " "))
 			}
-			if strconv.Itoa(int(s.Winner)) != fields[6] || s.WinReason != fields[7] {
-				t.Fatalf("line %d: result P%d %s, gno P%s %s", line, s.Winner, s.WinReason, fields[6], fields[7])
+			if strconv.Itoa(int(s.Winner)) != fields[8] || s.WinReason != fields[9] {
+				t.Fatalf("line %d: result P%d %s, gno P%s %s", line, s.Winner, s.WinReason, fields[8], fields[9])
 			}
 		}
 	}
@@ -125,5 +126,15 @@ func TestBestMoveIsLegalAndTakesFreeCapture(t *testing.T) {
 	s.Grid[Idx(4, 4)] = P2Unit
 	if got := BestMove(&s, 3); got != (Move{1, 2, 2, 2, false}) {
 		t.Fatalf("best move %v", got)
+	}
+}
+
+func TestTerritoryScore(t *testing.T) {
+	s := New(DefaultConfig())
+	_ = s.Apply(Move{0, 2, 1, 2, false}) // P1 onto the Control Zone: banks 1
+	_ = s.Apply(Move{4, 1, 4, 0, false}) // P2 banks 0
+	_ = s.Apply(Move{0, 1, 0, 1, true})  // fortify still banks P1's square
+	if s.Score[1] != 2 || s.Score[2] != 0 {
+		t.Fatalf("score %v", s.Score)
 	}
 }

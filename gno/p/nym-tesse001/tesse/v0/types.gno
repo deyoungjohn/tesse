@@ -63,6 +63,8 @@ type BoardView struct {
 	MaxTurns       int
 	MyFortCooldown int
 	MyStance       Stance
+	MyScore        int // territory points banked so far (see rules.gno)
+	OppScore       int
 }
 
 // Bot is an optional pure strategy interface for realms that want an
@@ -96,6 +98,8 @@ type Match struct {
 	MaxTurns        int
 	P1FortCooldown  int
 	P2FortCooldown  int
+	P1Score         int // territory: after each action the mover banks its Control Zone count
+	P2Score         int
 	LastMoveHeight  int64
 	TimeoutBlocks   int64
 	Grid            [25]Cell

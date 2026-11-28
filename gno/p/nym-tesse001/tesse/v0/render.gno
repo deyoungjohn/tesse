@@ -26,10 +26,21 @@ func Token(g [25]Cell, x, y int) string {
 	return "."
 }
 
-// RenderBoardMarkdown returns the 5×5 coordinate grid as a Markdown table,
-// with a legend and the current Control Zone count. Columns are x, rows are y.
+// TerritoryScoreLine is the live headline counter shown above every board,
+// e.g. "**Territory Score: P1 4 – P2 3**". After each action the mover banks
+// its current Control Zone count; the total is the first tiebreak at the
+// turn limit, so it tells spectators who is ahead at a glance.
+func TerritoryScoreLine(p1, p2 int) string {
+	return "**Territory Score: P1 " + strconv.Itoa(p1) + " – P2 " + strconv.Itoa(p2) + "**"
+}
+
+// RenderBoardMarkdown returns the live Territory Score, then the 5×5
+// coordinate grid as a Markdown table with a legend and the current Control
+// Zone and unit counts. Columns are x, rows are y.
 func (m *Match) RenderBoardMarkdown() string {
 	var b strings.Builder
+	b.WriteString(TerritoryScoreLine(m.P1Score, m.P2Score))
+	b.WriteString("\n\n")
 	b.WriteString("| y\\x | 0 | 1 | 2 | 3 | 4 |\n")
 	b.WriteString("|:---:|:---:|:---:|:---:|:---:|:---:|\n")
 	for y := 0; y < BoardSize; y++ {

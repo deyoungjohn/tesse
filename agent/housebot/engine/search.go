@@ -2,9 +2,9 @@ package engine
 
 const winScore = 100000
 
-// Eval scores a position for player p with the house bot heuristic from the
-// design: 30*(units) + 15*(Control Zone) + 5*(fortified units), each as a
-// difference vs the opponent. Wins and losses dominate, sooner being better.
+// Eval scores a position for player p: 30*(units) + 15*(Control Zone) +
+// 5*(fortified units) + 10*(banked territory), each as a difference vs the
+// opponent. Wins and losses dominate, sooner being better.
 func Eval(s *State, p uint8, depthLeft int) int {
 	if s.Winner != 0 {
 		if s.Winner == p {
@@ -14,10 +14,7 @@ func Eval(s *State, p uint8, depthLeft int) int {
 	}
 	o := 3 - p
 	v := 30*(s.Units(p)-s.Units(o)) + 15*(s.Control(p)-s.Control(o)) + 5*(s.Forts(p)-s.Forts(o))
-	if s.ScoreTB {
-		v += 10 * (s.Score[p] - s.Score[o])
-	}
-	return v
+	return v + 10*(s.Score[p]-s.Score[o]) // banked territory decides the tiebreak
 }
 
 func alphaBeta(s *State, depth int, root uint8, alpha, beta int) int {

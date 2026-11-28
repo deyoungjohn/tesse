@@ -382,11 +382,13 @@ A 5×5 territory duel. **Player 1** starts on the left and moves first. **Player
 
 1. **Elimination**: your opponent has no units left.
 2. **Control**: from turn 6 on, if at the start of your turn you hold at least 2 Control Zone squares and more than your opponent, you win. Your opponent always gets one reply to break a new hold.
-3. **Turn limit (16)**: more Control Zone squares wins, then more units, then Player 2.
+3. **Turn limit (16)**: the higher **Territory Score** wins, then more Control Zone squares, then more units, then Player 2.
 4. **Timeout**: if the player to move waits longer than the match's timeout (default 100 blocks), anyone may call ` + "`ClaimTimeout`" + ` and the waiting player wins.
 5. **Stalemate**: a player with no legal action loses.
 
 A turn counts one action by either player, so 16 turns means 8 each.
+
+**Territory Score**: after each of your actions you bank 1 point per Control Zone square you hold. The live score is shown above the board (` + "`Territory Score: P1 4 – P2 3`" + `), so holding the center early and long pays off.
 
 ## Play modes
 

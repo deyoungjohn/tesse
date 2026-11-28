@@ -373,8 +373,9 @@ func (m *Match) ApplyTimeout(currentHeight int64) {
 }
 
 // endAction advances the turn and evaluates the win conditions, in order:
-// elimination (mover wins), then (for the player whose turn starts)
-// center dominance, then the MaxTurns tiebreak, then stalemate.
+// elimination (mover wins), then the mover banks territory (its current
+// Control Zone count), then (for the player whose turn starts) center
+// dominance, then the MaxTurns tiebreak, then stalemate.
 func (m *Match) endAction(currentHeight int64) {
 	m.TurnCount++
 	m.LastMoveHeight = currentHeight
@@ -385,6 +386,7 @@ func (m *Match) endAction(currentHeight int64) {
 		m.finish(mover, "elimination")
 		return
 	}
+	m.addScore(mover, countControl(m.Grid, mover))
 
 	m.Turn = next
 	m.beginTurn(next)
@@ -417,9 +419,18 @@ func (m *Match) beginTurn(p uint8) {
 	}
 }
 
-// tiebreakWinner: more Control Zone squares, then more units, else Player 2
-// (compensating for first-move advantage).
+// tiebreakWinner: more banked territory, then more Control Zone squares now,
+// then more units, else Player 2. Territory rewards holding the center over
+// the whole match rather than grabbing it on the last move; self-play
+// research showed the plain control/units tiebreak favored Player 2 more and
+// more as skill grew.
 func (m *Match) tiebreakWinner() uint8 {
+	if m.P1Score != m.P2Score {
+		if m.P1Score > m.P2Score {
+			return 1
+		}
+		return 2
+	}
 	c1, c2 := countControl(m.Grid, 1), countControl(m.Grid, 2)
 	if c1 != c2 {
 		if c1 > c2 {
@@ -437,6 +448,14 @@ func (m *Match) tiebreakWinner() uint8 {
 func (m *Match) finish(p uint8, reason string) {
 	m.Winner = m.PlayerAddress(p)
 	m.WinReason = reason
+}
+
+func (m *Match) addScore(p uint8, n int) {
+	if p == 1 {
+		m.P1Score += n
+	} else {
+		m.P2Score += n
+	}
 }
 
 func (m *Match) fortCooldown(p uint8) int {
@@ -475,6 +494,8 @@ func (m *Match) View() BoardView {
 		MaxTurns:       m.MaxTurns,
 		MyFortCooldown: m.fortCooldown(m.Turn),
 		MyStance:       m.PlayerStance(m.Turn),
+		MyScore:        m.Score(m.Turn),
+		OppScore:       m.Score(3 - m.Turn),
 	}
 }
 
@@ -572,6 +593,14 @@ func (m *Match) UnitCount(p uint8) int { return countUnits(m.Grid, p) }
 
 // ControlCount returns how many Control Zone squares player p occupies.
 func (m *Match) ControlCount(p uint8) int { return countControl(m.Grid, p) }
+
+// Score returns player p's banked territory points.
+func (m *Match) Score(p uint8) int {
+	if p == 1 {
+		return m.P1Score
+	}
+	return m.P2Score
+}
 
 // FortCooldown returns player p's remaining Fortify cooldown.
 func (m *Match) FortCooldown(p uint8) int { return m.fortCooldown(p) }
