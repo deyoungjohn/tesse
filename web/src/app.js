@@ -63,6 +63,12 @@ async function guarded(fn) {
 // ---------------------------------------------------------------------------
 // Wallet + session
 
+async function waitForAdena(ms) {
+  const deadline = Date.now() + ms;
+  while (!window.adena && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
+  return !!window.adena;
+}
+
 function adena() {
   if (!window.adena) throw new Error("Adena wallet not found. Install it from adena.app and reload.");
   return window.adena;
@@ -354,13 +360,16 @@ async function boot() {
     await fortify(state.prov, state.wallet, state.master, state.matchId, s.x, s.y);
     await refresh();
   });
-  $("lobby-hint").textContent = window.adena ? "" : "Adena not detected: install it to play (you can still spectate a match link).";
   show();
   setInterval(() => {
     if (!state.busy && state.matchId && !document.hidden) refresh().catch(() => {});
   }, 2000);
+  // Adena injects window.adena shortly AFTER page scripts start, so wait for
+  // it before deciding it is missing or trying a silent reconnect.
+  const hasAdena = await waitForAdena(3000);
+  $("lobby-hint").textContent = hasAdena ? "" : "Adena not detected: install it to play (you can still spectate a match link).";
   // Reconnect silently if this tab already established with Adena.
-  if (window.adena) {
+  if (hasAdena) {
     try {
       const acc = await window.adena.GetAccount();
       if (acc?.status === "success") {
