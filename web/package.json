@@ -1,0 +1,19 @@
+{
+  "name": "tesse-web",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Tesse Direct Play board: one Adena signature, then zero-popup moves via a native Gno session key",
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/app.js --bundle --format=esm --target=es2022 --minify --sourcemap --alias:crypto=./src/shims/crypto.js --inject:./src/shims/buffer.js --define:global=globalThis --outfile=dist/app.js",
+    "test:session": "node test/session.e2e.mjs"
+  },
+  "dependencies": {
+    "@gnolang/gno-js-client": "3.1.0",
+    "@gnolang/tm2-js-client": "3.3.0",
+    "buffer": "6.0.3"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}

@@ -1,0 +1,273 @@
+// chain.js: everything the Direct Play board needs from the chain.
+//
+// Flow (one wallet popup per match):
+//   1. A fresh session key is generated in the browser (sessionStorage only).
+//   2. The player signs ONE Adena transaction holding two messages:
+//      MsgCreateSession (authorizes the session key, scoped to the Tesse
+//      arena realm only, with an expiry and a small spend cap for gas) and
+//      CreateMatch / JoinMatch.
+//   3. Every move is then signed silently by the session key "as" the player.
+//      The chain authenticates it as the master account, enforces the scope
+//      and spend cap, and the realm sees the player's own address. No dust
+//      funding, nothing to sweep back.
+import {
+  GnoJSONRPCProvider,
+  GnoWallet,
+  MsgCall,
+  MsgEndpoint,
+  decodeTxMessages,
+  secp256k1PubKeyToAny,
+} from "@gnolang/gno-js-client";
+import { TransactionEndpoint } from "@gnolang/tm2-js-client";
+
+export const REALM = "gno.land/r/nym-tesse001/tesse/v0";
+
+export const NETWORKS = {
+  onyx: { chainId: "onyx-1", rpc: "https://rpc.onyx.testnets.gno.land:443", web: "https://onyx.testnets.gno.land" },
+  local: { chainId: "dev", rpc: "http://127.0.0.1:26657", web: "http://127.0.0.1:8888" },
+};
+
+// Gas: CreateMatch measured ~10.1M, a move ~7.3-7.9M on gnodev (gas price
+// 1ugnot / 1000 gas on Onyx). Generous limits, small fees.
+export const MOVE_GAS = { wanted: 14_000_000n, fee: "14000ugnot" };
+export const SETUP_GAS = { wanted: 25_000_000, fee: "25000ugnot" };
+export const SESSION_SPEND_LIMIT = "3000000ugnot"; // 3 GNOT of gas, ~200 moves
+export const SESSION_HOURS = 6;
+export const SESSION_SECONDS = SESSION_HOURS * 3600;
+
+// ---------------------------------------------------------------------------
+// Session key (lives only in this tab's sessionStorage)
+
+const KEY_STORAGE = "tesse.sessionKey";
+
+function hex(bytes) {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function unhex(s) {
+  const out = new Uint8Array(s.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(s.substr(i * 2, 2), 16);
+  return out;
+}
+
+export async function sessionWalletFromHex(privHex) {
+  return GnoWallet.fromPrivateKey(unhex(privHex));
+}
+
+export function newSessionKeyHex() {
+  const k = new Uint8Array(32);
+  globalThis.crypto.getRandomValues(k);
+  return hex(k);
+}
+
+export function loadSessionKey(storage) {
+  return storage?.getItem(KEY_STORAGE) || null;
+}
+
+export function saveSessionKey(storage, privHex) {
+  storage?.setItem(KEY_STORAGE, privHex);
+}
+
+export function wipeSessionKey(storage) {
+  storage?.removeItem(KEY_STORAGE);
+}
+
+// ---------------------------------------------------------------------------
+// Setup transaction (signed once by the player's wallet)
+
+/** The Adena DoContract message that authorizes the session key. */
+export async function createSessionMessage(master, sessionWallet, nowSeconds) {
+  const pub = await sessionWallet.getSigner().getPublicKey();
+  const anyKey = secp256k1PubKeyToAny(pub);
+  return {
+    type: MsgEndpoint.MSG_CREATE_SESSION,
+    value: {
+      creator: master,
+      session_key: { type_url: anyKey.type_url, value: Array.from(anyKey.value) },
+      expires_at: nowSeconds + SESSION_SECONDS,
+      allow_paths: [`vm/exec:${REALM}`],
+      spend_limit: SESSION_SPEND_LIMIT,
+      // Non-zero on purpose: the chain's amino JSON omits a zero spend_period
+      // from the sign bytes while some JS encoders write "0", which breaks the
+      // signature. A period equal to the session lifetime is a lifetime cap.
+      spend_period: SESSION_SECONDS,
+    },
+  };
+}
+
+/** An Adena DoContract MsgCall message. */
+export function callMessage(caller, func, args) {
+  return {
+    type: MsgEndpoint.MSG_CALL,
+    value: { caller, send: "", max_deposit: "", pkg_path: REALM, func, args: args.map(String) },
+  };
+}
+
+// CreateMatch(mode, stance, delegate, timeoutBlocks): Direct Play, no delegate.
+export const createMatchArgs = (timeoutBlocks = 100) => ["0", "0", "", String(timeoutBlocks)];
+// JoinMatch(matchID, mode, stance, delegate)
+export const joinMatchArgs = (id) => [id, "0", "0", ""];
+
+// ---------------------------------------------------------------------------
+// Session-signed moves
+
+export async function provider(net) {
+  return GnoJSONRPCProvider.create(net.rpc);
+}
+
+/**
+ * Signs and broadcasts a realm call with the session key on behalf of master.
+ * Mirrors gnokey's `-master`: sign with the SESSION account's number/sequence,
+ * the message caller is the master, and the signature carries session_addr.
+ */
+export async function sessionCall(prov, sessionWallet, master, func, args) {
+  sessionWallet.connect(prov);
+  const sessionAddr = await sessionWallet.getAddress();
+  const info = await prov.getSession(master, sessionAddr);
+
+  const tx = {
+    messages: [
+      {
+        type_url: MsgEndpoint.MSG_CALL,
+        value: MsgCall.encode({
+          caller: master,
+          send: "",
+          max_deposit: "",
+          pkg_path: REALM,
+          func,
+          args: args.map(String),
+        }).finish(),
+      },
+    ],
+    fee: { gas_wanted: MOVE_GAS.wanted, gas_fee: MOVE_GAS.fee },
+    signatures: [],
+    memo: "",
+  };
+  const signed = await sessionWallet.signTransaction(tx, decodeTxMessages, {
+    accountNumber: String(info.account_number ?? "0"),
+    sequence: String(info.sequence ?? "0"),
+  });
+  signed.signatures[signed.signatures.length - 1].session_addr = sessionAddr;
+  return sessionWallet.sendTransaction(signed, TransactionEndpoint.BROADCAST_TX_COMMIT);
+}
+
+export const playMove = (prov, w, master, id, fx, fy, tx, ty) =>
+  sessionCall(prov, w, master, "PlayMove", [id, fx, fy, tx, ty]);
+export const fortify = (prov, w, master, id, x, y) => sessionCall(prov, w, master, "Fortify", [id, x, y]);
+
+// ---------------------------------------------------------------------------
+// Reads (free queries)
+
+async function abciQuery(net, path, data) {
+  const res = await fetch(net.rpc, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "abci_query",
+      params: { path, data: btoa(unescape(encodeURIComponent(data))) },
+    }),
+  });
+  const body = await res.json();
+  const rb = body?.result?.response?.ResponseBase;
+  if (!rb) throw new Error("bad RPC response");
+  if (rb.Error) throw new Error(rb.Log || "query failed");
+  return rb.Data ? decodeURIComponent(escape(atob(rb.Data))) : "";
+}
+
+/** Returns the arena's value copy of a match as a plain object. */
+export async function getMatch(net, id) {
+  if (!/^[0-9]{1,20}$/.test(id)) throw new Error("bad match id");
+  const raw = await abciQuery(net, "vm/qeval_json", `${REALM}.GetMatch("${id}")`);
+  return parseMatch(JSON.parse(raw));
+}
+
+export async function chainHeight(net) {
+  const res = await fetch(net.rpc + "/status");
+  const body = await res.json();
+  return Number(body.result.sync_info.latest_block_height);
+}
+
+// --- Amino JSON TypedValue decoding (qeval_json) ---------------------------
+
+const MATCH_FIELDS = [
+  "ID", "Player1", "Player2", "Player1Delegate", "Player2Delegate", "Player1Mode", "Player2Mode",
+  "Player1Stance", "Player2Stance", "Turn", "TurnCount", "MaxTurns", "P1FortCooldown", "P2FortCooldown",
+  "P1Score", "P2Score", "LastMoveHeight", "TimeoutBlocks", "Grid", "Winner", "WinReason",
+];
+
+function b64bytes(s) {
+  return Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+}
+
+const isStringType = (t) =>
+  (t?.["@type"] === "/gno.PrimitiveType" && t.value === "16") ||
+  (t?.["@type"] === "/gno.RefType" && t.ID === ".uverse.address");
+
+// prim decodes one Amino-JSON TypedValue. Zero values carry neither V nor N.
+function prim(tv) {
+  if (tv?.V?.["@type"] === "/gno.StringValue") return tv.V.value;
+  if (tv?.N !== undefined) {
+    const b = b64bytes(tv.N); // little-endian
+    let v = 0n;
+    for (let i = b.length - 1; i >= 0; i--) v = (v << 8n) | BigInt(b[i]);
+    return Number(v);
+  }
+  return isStringType(tv?.T) ? "" : 0;
+}
+
+export function parseMatch(json) {
+  const fields = json.results[0].V.Fields;
+  if (!fields || fields.length !== MATCH_FIELDS.length) throw new Error("unexpected Match layout");
+  const m = {};
+  MATCH_FIELDS.forEach((name, i) => {
+    if (name === "Grid") {
+      const av = fields[i].V || {};
+      m.Grid = av.Data ? Array.from(b64bytes(av.Data)) : (av.List || []).map(prim);
+      while (m.Grid.length < 25) m.Grid.push(0);
+    } else {
+      m[name] = prim(fields[i]);
+    }
+  });
+  return m;
+}
+
+/**
+ * Legal moves for the player to move, parsed from the realm's machine-readable
+ * "Legal moves" block (the same surface AI agents read via gno_render).
+ */
+export async function legalMoves(net, id) {
+  if (!/^[0-9]{1,20}$/.test(id)) throw new Error("bad match id");
+  const md = await abciQuery(net, "vm/qrender", `${REALM}:match/${id}`);
+  const out = [];
+  for (const m of md.matchAll(/PlayMove\("(\d+)", (\d), (\d), (\d), (\d)\)/g)) {
+    if (m[1] === id) out.push({ fx: +m[2], fy: +m[3], tx: +m[4], ty: +m[5], fortify: false });
+  }
+  for (const m of md.matchAll(/Fortify\("(\d+)", (\d), (\d)\)/g)) {
+    if (m[1] === id) out.push({ fx: +m[2], fy: +m[3], tx: +m[2], ty: +m[3], fortify: true });
+  }
+  return out;
+}
+
+/** Adena DoContract message that revokes the session key early. */
+export async function revokeSessionMessage(master, sessionWallet) {
+  const anyKey = secp256k1PubKeyToAny(await sessionWallet.getSigner().getPublicKey());
+  return {
+    type: MsgEndpoint.MSG_REVOKE_SESSION,
+    value: { creator: master, session_key: { type_url: anyKey.type_url, value: Array.from(anyKey.value) } },
+  };
+}
+
+/** Finds a CreateMatch result id in any tx result shape (events or return data). */
+export function extractMatchId(result) {
+  const s = JSON.stringify(result, (_, v) => (typeof v === "bigint" ? v.toString() : v));
+  const ev = /"MatchCreated"[^\]]*?"key":"id","value":"(\d+)"/.exec(s);
+  if (ev) return ev[1];
+  const data = result?.deliver_tx?.ResponseBase?.Data ?? result?.data?.deliver_tx?.ResponseBase?.Data;
+  if (data) {
+    const m = /\("(\d+)" string\)/.exec(atob(data));
+    if (m) return m[1];
+  }
+  return null;
+}

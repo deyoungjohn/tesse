@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Tesse · Direct Play</title>
+  <meta name="description" content="Tesse: a 5×5 on-chain tactical duel on Gno.land. Sign once, then every move is one click." />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">▦</span>
+      <span>Tesse</span>
+      <span class="tag">Direct Play</span>
+    </div>
+    <div class="top-right">
+      <select id="network" aria-label="Network">
+        <option value="onyx">Onyx testnet</option>
+        <option value="local">Local gnodev</option>
+      </select>
+      <button id="connect" class="btn">Connect Adena</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="lobby" class="card" hidden>
+      <h1>Sign once. Then just play.</h1>
+      <p class="lead">
+        One Adena signature creates your match <em>and</em> authorizes a session key that can only play moves in the Tesse arena,
+        expires in a few hours, and has a small gas cap. After that, every click is a real on-chain move with no popups.
+      </p>
+      <div class="row">
+        <label>Time per move
+          <select id="timeout">
+            <option value="60">60 blocks (~3.5 min)</option>
+            <option value="100" selected>100 blocks (~6 min)</option>
+            <option value="300">300 blocks (~18 min)</option>
+          </select>
+        </label>
+        <button id="create" class="btn primary">Create match</button>
+      </div>
+      <p class="hint" id="lobby-hint"></p>
+    </section>
+
+    <section id="game" hidden>
+      <div class="score" id="score" aria-live="polite">Territory Score: P1 0 – P2 0</div>
+      <div class="status" id="status"></div>
+      <div class="board-wrap">
+        <div id="board" class="board" role="grid" aria-label="Tesse board"></div>
+      </div>
+      <div class="actions">
+        <button id="fortify" class="btn" hidden>Fortify selected unit</button>
+        <button id="join" class="btn primary" hidden>Join this match</button>
+        <a id="canonical" class="btn ghost" target="_blank" rel="noopener">View canonical board in gnoweb ↗</a>
+      </div>
+      <div class="legend">
+        <span><i class="tok p1"></i> you / Player 1</span>
+        <span><i class="tok p2"></i> Player 2</span>
+        <span><i class="tok fort"></i> fortified</span>
+        <span><i class="sq cz"></i> Control Zone</span>
+        <span><i class="sq pillar"></i> pillar</span>
+      </div>
+      <details class="rules">
+        <summary>How to play</summary>
+        <ul>
+          <li>Click one of your units, then a highlighted square: step one square up, down, left or right. Landing on an enemy captures it.</li>
+          <li>A fortified enemy (ringed) can only be captured if another of your units is already next to it (Flank Break).</li>
+          <li><b>Fortify</b> protects a unit until your next turn, then it needs one turn to recharge.</li>
+          <li>From turn 6, hold 2+ Control Zone squares and more than your opponent at the start of your turn to win.</li>
+          <li>After each of your actions you bank 1 point per Control Zone square you hold: the <b>Territory Score</b> breaks ties at turn 16.</li>
+        </ul>
+      </details>
+      <p class="session-note" id="session-note"></p>
+    </section>
+
+    <div id="toast" class="toast" role="status" hidden></div>
+  </main>
+
+  <footer>
+    Moves are signed in this tab by a native Gno session key scoped to <code>gno.land/r/nym-tesse001/tesse/v0</code>.
+    Nothing is stored outside this tab. <a href="https://github.com/deyoungjohn/tesse" target="_blank" rel="noopener">Source</a>
+  </footer>
+
+  <script type="module" src="dist/app.js"></script>
+</body>
+</html>
