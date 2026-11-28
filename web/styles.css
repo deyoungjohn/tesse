@@ -15,6 +15,8 @@
 }
 
 * { box-sizing: border-box; }
+/* .btn sets display, which would otherwise override the hidden attribute */
+[hidden] { display: none !important; }
 body {
   margin: 0;
   font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;

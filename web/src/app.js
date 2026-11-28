@@ -1,8 +1,8 @@
 // Tesse Direct Play board. See chain.js for the session-key flow.
 import {
   NETWORKS, REALM, SESSION_SECONDS, callMessage, chainHeight, createMatchArgs, createSessionMessage, extractMatchId,
-  fortify, getMatch, joinMatchArgs, legalMoves, loadSessionKey, newSessionKeyHex, playMove, provider,
-  revokeSessionMessage, saveSessionKey, sessionCall, sessionWalletFromHex, wipeSessionKey,
+  fortify, friendlyError, getMatch, joinMatchArgs, legalMoves, loadSessionKey, newSessionKeyHex, playMove, provider,
+  revokeSessionMessage, saveSessionKey, sessionCall, sessionWalletFromHex, waitForTx, wipeSessionKey,
 } from "./chain.js";
 
 const $ = (id) => document.getElementById(id);
@@ -54,7 +54,7 @@ async function guarded(fn) {
     await fn();
   } catch (e) {
     console.error(e);
-    toast(e?.message || String(e), true);
+    toast(friendlyError(e), true);
   } finally {
     setBusy(false);
   }
@@ -69,7 +69,10 @@ function adena() {
 }
 
 function ok(res, what) {
-  if (!res || res.status !== "success") throw new Error(`${what}: ${res?.message || res?.type || "rejected"}`);
+  if (!res || res.status !== "success") {
+    const reason = res?.data ? friendlyError(res.data) : "";
+    throw new Error(`${what}: ${reason && reason !== "[object Object]" ? reason : res?.message || res?.type || "rejected"}`);
+  }
   return res;
 }
 
@@ -136,14 +139,23 @@ async function arenaCall(func, args) {
   const keyHex = newSessionKeyHex();
   const w = await sessionWalletFromHex(keyHex);
   const now = Math.floor(Date.now() / 1000);
+  // commit: true makes Adena wait for the block and return events (it
+  // broadcasts in sync mode otherwise, which carries only the hash).
   const res = ok(await a.DoContract({
     messages: [await createSessionMessage(state.master, w, now), callMessage(state.master, func, args)],
     memo: `Tesse: authorize session key + ${func}`,
+    commit: true,
   }), func);
   saveSessionKey(store, keyHex);
   store.setItem(META_KEY, JSON.stringify({ master: state.master, net: state.netName, expiresAt: now + SESSION_SECONDS }));
   state.wallet = w;
-  return res.data ?? res;
+  const data = res.data ?? res;
+  // Fallback: if the wallet returned only a hash, read the result from the chain.
+  if (!extractMatchId(data) && data?.hash) {
+    toast("Waiting for the transaction to be included…");
+    return waitForTx(net(), data.hash);
+  }
+  return data;
 }
 
 // ---------------------------------------------------------------------------
@@ -336,6 +348,7 @@ async function boot() {
   $("join").onclick = () => guarded(joinMatch);
   $("fortify").onclick = () => guarded(async () => {
     const s = state.selected;
+    if (!s) throw new Error("Select one of your units first.");
     state.selected = null;
     toast("Fortify submitted…");
     await fortify(state.prov, state.wallet, state.master, state.matchId, s.x, s.y);

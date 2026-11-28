@@ -264,10 +264,38 @@ export function extractMatchId(result) {
   const s = JSON.stringify(result, (_, v) => (typeof v === "bigint" ? v.toString() : v));
   const ev = /"MatchCreated"[^\]]*?"key":"id","value":"(\d+)"/.exec(s);
   if (ev) return ev[1];
-  const data = result?.deliver_tx?.ResponseBase?.Data ?? result?.data?.deliver_tx?.ResponseBase?.Data;
+  const data = result?.deliver_tx?.ResponseBase?.Data ?? result?.data?.deliver_tx?.ResponseBase?.Data ??
+    result?.tx_result?.ResponseBase?.Data;
   if (data) {
     const m = /\("(\d+)" string\)/.exec(atob(data));
     if (m) return m[1];
   }
   return null;
+}
+
+/** The realm's own reason for a rejected transaction, e.g. "fortify on cooldown". */
+export function friendlyError(e) {
+  const text = [e?.log, e?.data?.log, e?.data?.error, e?.message, typeof e === "string" ? e : ""].filter(Boolean).join("\n");
+  const m = /VM panic: ([^\n]+)/.exec(text) || /panic: ([^\n]+)/.exec(text) || /Data: errors\.FmtError\{format:"([^"]+)"/.exec(text);
+  if (m) return m[1].trim();
+  if (/session not allowed|SessionNotAllowed/.test(text)) return "the session key is not allowed to do that (expired, out of scope or over its gas cap)";
+  return e?.message || String(e);
+}
+
+/** Polls the RPC until a transaction (base64 or hex hash) is in a block. */
+export async function waitForTx(net, hash, timeoutMs = 45000) {
+  const b64 = /^[0-9a-fA-F]{64}$/.test(hash)
+    ? btoa(String.fromCharCode(...hash.match(/../g).map((h) => parseInt(h, 16))))
+    : hash;
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const res = await fetch(net.rpc, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tx", params: { hash: b64 } }),
+    }).then((r) => r.json()).catch(() => null);
+    if (res?.result) return res.result;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  throw new Error("transaction not found in a block yet; check gnoweb in a moment");
 }
