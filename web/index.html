@@ -19,6 +19,7 @@
         <option value="onyx">Onyx testnet</option>
         <option value="local">Local gnodev</option>
       </select>
+      <button id="newmatch" class="btn ghost" hidden>New match</button>
       <button id="connect" class="btn">Connect Adena</button>
     </div>
   </header>
@@ -45,7 +46,12 @@
 
     <section id="game" hidden>
       <div class="score" id="score" aria-live="polite">Territory Score: P1 0 – P2 0</div>
+      <div class="players" id="players"></div>
       <div class="status" id="status"></div>
+      <div class="gameover" id="gameover" hidden>
+        <button id="again" class="btn primary">Play again</button>
+        <button id="tolobby" class="btn">New match settings</button>
+      </div>
       <div class="board-wrap">
         <div id="board" class="board" role="grid" aria-label="Tesse board"></div>
       </div>

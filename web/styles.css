@@ -114,3 +114,18 @@ select, .btn {
 .toast.error { border-color: #b94a48; }
 
 footer { text-align: center; color: var(--muted); font-size: 12px; padding: 16px; border-top: 1px solid var(--line); }
+
+.players { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.pcard { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; }
+.pcard.active { border-color: var(--target); box-shadow: 0 0 0 1px var(--target); }
+.pcard.winner { border-color: var(--cz-edge); box-shadow: 0 0 0 1px var(--cz-edge); }
+.pcard .who { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+.pcard .dot { width: 12px; height: 12px; border-radius: 50%; }
+.pcard .dot.p1 { background: var(--p1); }
+.pcard .dot.p2 { background: var(--p2); }
+.pcard .badge { font-size: 11px; font-weight: 600; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; }
+.pcard .addr { color: var(--muted); font-size: 12px; font-family: ui-monospace, monospace; margin: 2px 0 6px; }
+.pcard .facts { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; color: var(--muted); }
+.pcard .facts b { color: var(--text); }
+.gameover { display: flex; gap: 8px; justify-content: center; margin: 4px 0 14px; }
+.status { font-size: 16px; }

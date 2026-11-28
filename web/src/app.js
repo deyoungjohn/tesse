@@ -208,14 +208,54 @@ function statusText() {
   if (m.Winner) {
     const w = m.Winner === m.Player1 ? 1 : 2;
     const who = me === 0 ? `Player ${w}` : w === me ? "You" : "Your opponent";
-    return `<b>${who} won</b> by ${m.WinReason}.`;
+    const why = { control: "holding the Control Zone", elimination: "eliminating every unit", tiebreak: "the turn-16 tiebreak (Territory Score first)", timeout: "timeout", stalemate: "stalemate" }[m.WinReason] || m.WinReason;
+    return `<b>${who} won</b> by ${why} · finished after ${m.TurnCount} of ${m.MaxTurns} turns`;
   }
   if (!m.Player2) return me === 1 ? "<b>Waiting for an opponent.</b> Share this page's link." : "<b>Open match:</b> join as Player 2.";
   const left = Math.max(0, m.LastMoveHeight + m.TimeoutBlocks - state.height);
-  const turn = `Turn ${m.TurnCount + 1} / ${m.MaxTurns}`;
-  if (me === m.Turn) return `${turn} · <b>Your move</b> · ${left} blocks left`;
-  if (me) return `${turn} · Opponent to move · ${left} blocks left`;
-  return `${turn} · Player ${m.Turn} to move · ${left} blocks left`;
+  const turn = `<b>Turn ${m.TurnCount + 1} of ${m.MaxTurns}</b>`;
+  const center = m.TurnCount + 1 < 6 ? ` · center win possible from turn 6` : "";
+  if (me === m.Turn) return `${turn} · <b>Your move</b> · ${left} blocks left${center}`;
+  if (me) return `${turn} · Opponent thinking… · ${left} blocks left${center}`;
+  return `${turn} · Player ${m.Turn} to move · ${left} blocks left${center}`;
+}
+
+const CZ = [[2, 1], [1, 2], [2, 2], [3, 2], [2, 3]];
+
+function playerFacts(m, p) {
+  const units = m.Grid.filter((c) => (p === 1 ? c === 2 || c === 4 : c === 3 || c === 5)).length;
+  const cz = CZ.filter(([x, y]) => {
+    const c = m.Grid[y * 5 + x];
+    return p === 1 ? c === 2 || c === 4 : c === 3 || c === 5;
+  }).length;
+  const cd = p === 1 ? m.P1FortCooldown : m.P2FortCooldown;
+  return { units, cz, fort: cd > 0 ? "recharging" : "ready", score: p === 1 ? m.P1Score : m.P2Score };
+}
+
+function drawPlayers() {
+  const m = state.match;
+  const el = $("players");
+  if (!m) return (el.innerHTML = "");
+  const me = myNum();
+  const winner = m.Winner ? (m.Winner === m.Player1 ? 1 : 2) : 0;
+  el.innerHTML = [1, 2].map((p) => {
+    const addr = p === 1 ? m.Player1 : m.Player2;
+    const mode = p === 1 ? m.Player1Mode : m.Player2Mode;
+    const label = me === p ? "You" : me ? "Opponent" : `Player ${p}`;
+    if (!addr) {
+      return `<div class="pcard"><div class="who"><span class="dot p${p}"></span>Player ${p}</div>` +
+        `<div class="addr">waiting to join…</div><div class="facts">The house bot joins after a few blocks if no human does.</div></div>`;
+    }
+    const f = playerFacts(m, p);
+    const cls = ["pcard", !winner && m.Player2 && m.Turn === p ? "active" : "", winner === p ? "winner" : ""].join(" ");
+    return `<div class="${cls}">
+      <div class="who"><span class="dot p${p}"></span>${label}
+        <span class="badge">${mode === 1 ? "AI agent" : "Human"}</span>${winner === p ? '<span class="badge">Winner</span>' : ""}</div>
+      <div class="addr" title="${addr}">P${p} · ${short(addr)}</div>
+      <div class="facts"><span>Units <b>${f.units}</b></span><span>Center <b>${f.cz}/5</b></span>
+        <span>Territory <b>${f.score}</b></span><span>Fortify <b>${f.fort}</b></span></div>
+    </div>`;
+  }).join("");
 }
 
 function drawBoard() {
@@ -322,6 +362,8 @@ async function refresh() {
   $("score").textContent = `Territory Score: P1 ${m.P1Score} – P2 ${m.P2Score}`;
   $("status").innerHTML = statusText();
   $("join").hidden = !(!m.Player2 && !m.Winner && m.Player1 !== state.master);
+  $("gameover").hidden = !m.Winner;
+  drawPlayers();
   drawBoard();
   drawSession();
 }
@@ -329,9 +371,20 @@ async function refresh() {
 // ---------------------------------------------------------------------------
 // Boot
 
+function toLobby() {
+  state.matchId = null;
+  state.match = null;
+  state.lastGrid = null;
+  const u = new URL(location.href);
+  u.searchParams.delete("match");
+  history.replaceState(null, "", u);
+  show();
+}
+
 function show() {
   $("lobby").hidden = !!state.matchId;
   $("game").hidden = !state.matchId;
+  $("newmatch").hidden = !state.matchId;
   if (state.matchId) {
     $("canonical").href = `${net().web}/r/nym-tesse001/tesse/v0:match/${state.matchId}`;
     refresh().catch((e) => toast(e.message, true));
@@ -351,6 +404,13 @@ async function boot() {
     await refresh();
   });
   $("create").onclick = () => guarded(createMatch);
+  $("again").onclick = () => guarded(async () => {
+    state.match = null;
+    state.lastGrid = null;
+    await createMatch();
+  });
+  $("tolobby").onclick = toLobby;
+  $("newmatch").onclick = toLobby;
   $("join").onclick = () => guarded(joinMatch);
   $("fortify").onclick = () => guarded(async () => {
     const s = state.selected;
