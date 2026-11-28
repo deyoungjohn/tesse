@@ -36,7 +36,20 @@ A `/p/` package is immutable once deployed, so we stress-tested the rules with s
 | Player 1 win rate (578 games per cell) | depth 2 | depth 3 | depth 4 | depth 5 |
 | :--- | :---: | :---: | :---: | :---: |
 | Original tiebreak | 46.9% | 42.4% | 37.9% | **31.3%** |
-| **Territory Score tiebreak (shipped)** | **51.4%** | **55.2%** | **49.0%** | **51.9%** |
+| Territory Score tiebreak | 51.4% | 55.2% | 49.0% | 51.9% |
+
+**Round two: playtesting found a stalemate, and we broke it.** An AI playtester spotted a 3v3 "wall" standoff: neither side could step into the center column without being captured, so the side that ran out of safe moves first lost. We added two rules:
+
+- **Shielded Step**: on the turn after you Fortify, stepping the fortified unit carries its shield into the new square (even when capturing) through the opponent's reply. Only a Flank Break can stop it.
+- **The true center (2,2) banks 2 Territory points**; the other four Control Zone squares bank 1.
+
+Then we re-ran everything on the rules as shipped. We regenerated the parity vectors from the Gno engine (250 games, 3,229 positions, 163 shielded steps) and they still match the Go mirror exactly:
+
+| Shipped rules: Player 1 win rate | d2 | d3 | d4 | d5 | d6 |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Territory tiebreak + Shielded Step + 2-point center** | **52.1%** | **49.3%** | **51.4%** | **58.0%** | **49.5%** |
+
+Games got more decisive: at depth 5, control wins rose from 166 to 288 of 578. The "mirror the opponent into zugzwang" strategy the playtester suspected now *loses*: a mirroring Player 2 wins only 34–45% of games.
 
 We also rejected two alternatives with the same harness:
 - **"The mover wins control immediately"** overcorrected: Player 1 won about 70%, and games collapsed to about 7 plies.
@@ -47,5 +60,7 @@ Reproduce it (about a minute):
 ```bash
 cd agent/housebot
 go test ./engine                                        # parity with the Gno engine
-TESSE_BALANCE=1 go test -v -run Balance ./engine        # the table above
+TESSE_BALANCE=1 go test -v -run Balance ./engine        # shipped-rules table (d2-d5)
+TESSE_DEEP=1 go test -v -run Deep ./engine              # depth 6 (a few minutes)
+TESSE_SWEEP=1 go test -v -run Mirror ./engine           # mirror-strategy check
 ```
