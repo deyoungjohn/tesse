@@ -27,7 +27,7 @@ func TestRenderHome(cur realm, t *testing.T) {
 	has(t, home, "<gno-frame>")
 	has(t, home, "_No matches yet. Start one above._")
 	has(t, home, `<gno-button href="/r/nym-tesse001/tesse/v0$help&func=CreateMatch&mode=1&stance=0&timeoutBlocks=100" label="Start a Coach Mode match" variant="outline" />`)
-	has(t, home, `<gno-button href="https://deyoungjohn.github.io/tesse/" label="Open the 1-click board" />`)
+	has(t, home, `<gno-button href="https://tesse.incepture.dev/" label="Open the 1-click board" />`)
 	has(t, home, "[Open matches](/r/nym-tesse001/tesse/v0:open)")
 
 	testing.SetRealm(testing.NewUserRealm(alice))
@@ -57,7 +57,7 @@ func TestRenderOpen(cur realm, t *testing.T) {
 	has(t, page, "| `"+b+"` |")
 	has(t, page, "| 40 blocks |")
 	has(t, page, `href="/r/nym-tesse001/tesse/v0$help&func=JoinMatch&matchID=`+b+`&mode=1&stance=0"`)
-	has(t, page, `href="https://deyoungjohn.github.io/tesse/?match=`+b+`"`)
+	has(t, page, `href="https://tesse.incepture.dev/?match=`+b+`"`)
 	hasNot(t, page, "`"+a+"`") // joined matches leave the open list
 
 	testing.SetRealm(testing.NewUserRealm(alice))
@@ -158,7 +158,7 @@ func TestSetWebBoardURL(cur realm, t *testing.T) {
 	SetWebBoardURL(cross(cur), "https://tesse.example/play/")
 	uassert.Equal(t, "https://tesse.example/play/", WebBoardURL())
 	has(t, Render(""), `href="https://tesse.example/play/"`)
-	SetWebBoardURL(cross(cur), "https://deyoungjohn.github.io/tesse/")
+	SetWebBoardURL(cross(cur), "https://tesse.incepture.dev/")
 }
 
 func TestRenderLiveTerritoryScore(cur realm, t *testing.T) {

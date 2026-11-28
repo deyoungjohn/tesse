@@ -45,8 +45,8 @@ var (
 	openIndex     avl.Tree // match ID -> true, for matches waiting for Player 2
 	openByCreator avl.Tree // Player1 address -> int (unjoined matches)
 	idGen         seqid.ID
-	webBoardURL   = "https://deyoungjohn.github.io/tesse/" // Direct Play board (Phase 6)
-	botLevels     avl.Tree                                 // match ID -> uint8 House Bot level requested at creation
+	webBoardURL   = "https://tesse.incepture.dev/" // Direct Play board (Phase 6)
+	botLevels     avl.Tree                         // match ID -> uint8 House Bot level requested at creation
 )
 
 // House Bot difficulty levels a player can request with CreateMatchVsBot.
