@@ -54,7 +54,7 @@ func (m *Match) RenderBoardMarkdown() string {
 		}
 		b.WriteString("\n")
 	}
-	b.WriteString("\n`P1` `P2` unit · `P1*` `P2*` fortified · `#` pillar · `+` Control Zone · `.` empty\n\n")
+	b.WriteString("\n`P1` `P2` unit · `P1*` `P2*` fortified (shielded) · `#` pillar · `+` Control Zone, (2,2) banks 2 · `.` empty\n\n")
 	b.WriteString("Control Zone held: **P1 ")
 	b.WriteString(strconv.Itoa(m.ControlCount(1)))
 	b.WriteString("** · **P2 ")
@@ -84,6 +84,9 @@ func moveNote(g [25]Cell, p uint8, mv Move) string {
 		return "fortify"
 	}
 	var notes []string
+	if g[Idx(mv.FromX, mv.FromY)].IsFort() {
+		notes = append(notes, "shielded step")
+	}
 	dst := g[Idx(mv.ToX, mv.ToY)]
 	if dst.Owner() == 3-p {
 		if dst.IsFort() {
@@ -92,7 +95,9 @@ func moveNote(g [25]Cell, p uint8, mv Move) string {
 			notes = append(notes, "capture")
 		}
 	}
-	if IsControlZone(mv.ToX, mv.ToY) {
+	if mv.ToX == 2 && mv.ToY == 2 {
+		notes = append(notes, "center, 2 territory")
+	} else if IsControlZone(mv.ToX, mv.ToY) {
 		notes = append(notes, "control zone")
 	}
 	return strings.Join(notes, ", ")

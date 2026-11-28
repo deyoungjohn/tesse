@@ -22,6 +22,7 @@ const (
 	ControlWinMinTurn  = 6
 	ControlWinMinTiles = 2
 	FortCooldownTurns  = 2
+	CenterTerritory    = 2 // (2,2) banks 2 territory; other Control Zone squares bank 1
 )
 
 // Move is a unit step, or a Fortify of (FromX, FromY) when IsFortify is set.
@@ -136,6 +137,29 @@ func (s *State) Control(p uint8) int {
 	return n
 }
 
+// Territory is what p banks after an action (center counts CenterTerritory).
+func (s *State) Territory(p uint8) int {
+	n := 0
+	for _, c := range controlZone {
+		if s.Grid[Idx(c[0], c[1])].Owner() == p {
+			if c[0] == 2 && c[1] == 2 {
+				n += CenterTerritory
+			} else {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+func (s *State) dropShield(p uint8) {
+	for i, c := range s.Grid {
+		if c == fortCell(p) {
+			s.Grid[i] = unitCell(p)
+		}
+	}
+}
+
 func (s *State) Forts(p uint8) int {
 	n := 0
 	for _, c := range s.Grid {
@@ -231,8 +255,14 @@ func (s *State) Apply(mv Move) error {
 			!stepAllowed(&s.Grid, p, mv.FromX, mv.FromY, mv.ToX, mv.ToY) {
 			return ErrIllegal
 		}
+		shielded := s.Grid[Idx(mv.FromX, mv.FromY)].IsFort() // Shielded Step
 		s.Grid[Idx(mv.FromX, mv.FromY)] = Empty
-		s.Grid[Idx(mv.ToX, mv.ToY)] = unitCell(p)
+		if shielded {
+			s.Grid[Idx(mv.ToX, mv.ToY)] = fortCell(p)
+		} else {
+			s.Grid[Idx(mv.ToX, mv.ToY)] = unitCell(p)
+			s.dropShield(p)
+		}
 	}
 	s.endAction()
 	return nil
@@ -246,7 +276,7 @@ func (s *State) endAction() {
 		s.Winner, s.WinReason = mover, "elimination"
 		return
 	}
-	s.Score[mover] += s.Control(mover) // territory: bank current Control Zone count
+	s.Score[mover] += s.Territory(mover) // territory: bank Control Zone points
 	if s.MoverWin && s.TurnCount >= ControlWinMinTurn {
 		mine, theirs := s.Control(mover), s.Control(next)
 		if mine >= ControlWinMinTiles && mine > theirs {
@@ -255,13 +285,11 @@ func (s *State) endAction() {
 		}
 	}
 	s.Turn = next
-	for i, c := range s.Grid { // beginTurn(next)
-		if c == fortCell(next) {
-			s.Grid[i] = unitCell(next)
-		}
-	}
-	if s.FortCooldown[next] > 0 {
+	if s.FortCooldown[next] > 0 { // beginTurn(next)
 		s.FortCooldown[next]--
+	}
+	if s.FortCooldown[next] == 0 {
+		s.dropShield(next)
 	}
 	if s.TurnCount >= ControlWinMinTurn {
 		mine, theirs := s.Control(next), s.Control(mover)

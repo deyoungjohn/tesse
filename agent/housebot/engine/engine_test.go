@@ -134,7 +134,9 @@ func TestTerritoryScore(t *testing.T) {
 	_ = s.Apply(Move{0, 2, 1, 2, false}) // P1 onto the Control Zone: banks 1
 	_ = s.Apply(Move{4, 1, 4, 0, false}) // P2 banks 0
 	_ = s.Apply(Move{0, 1, 0, 1, true})  // fortify still banks P1's square
-	if s.Score[1] != 2 || s.Score[2] != 0 {
+	_ = s.Apply(Move{4, 0, 4, 1, false})
+	_ = s.Apply(Move{1, 2, 2, 2, false}) // the true center banks 2
+	if s.Score[1] != 4 || s.Score[2] != 0 {
 		t.Fatalf("score %v", s.Score)
 	}
 }

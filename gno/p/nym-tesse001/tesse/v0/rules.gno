@@ -2,14 +2,15 @@ package tesse
 
 // Board geometry and rule constants.
 const (
-	BoardSize                  = 5
-	DefaultMaxTurns            = 16
-	DefaultTimeoutBlocks int64 = 100
-	ControlWinMinTurn          = 6 // center dominance is checked once TurnCount >= this
-	ControlWinMinTiles         = 2
-	FortCooldownTurns          = 2 // own turns; see ApplyFortify
-	MinMaxTurns                = 6
-	MaxMaxTurns                = 200
+	BoardSize                   = 5
+	DefaultMaxTurns             = 16
+	DefaultTimeoutBlocks  int64 = 100
+	ControlWinMinTurn           = 6 // center dominance is checked once TurnCount >= this
+	ControlWinMinTiles          = 2
+	FortCooldownTurns           = 2 // own turns; see ApplyFortify
+	CenterTerritoryPoints       = 2 // the true center (2,2) banks 2; other Control Zone squares bank 1
+	MinMaxTurns                 = 6
+	MaxMaxTurns                 = 200
 )
 
 // Starting squares and the Control Zone (the center cross).
@@ -80,6 +81,23 @@ func countUnits(g [25]Cell, p uint8) int {
 	for _, c := range g {
 		if c.Owner() == p {
 			n++
+		}
+	}
+	return n
+}
+
+// territoryPoints is what player p banks after an action: 1 per Control Zone
+// square held, except the true center (2,2), which is worth
+// CenterTerritoryPoints.
+func territoryPoints(g [25]Cell, p uint8) int {
+	n := 0
+	for _, c := range controlZone {
+		if g[Idx(c[0], c[1])].Owner() == p {
+			if c[0] == 2 && c[1] == 2 {
+				n += CenterTerritoryPoints
+			} else {
+				n++
+			}
 		}
 	}
 	return n
@@ -332,15 +350,37 @@ func (m *Match) ApplyMove(playerNum uint8, fromX, fromY, toX, toY int, currentHe
 		panic("target is fortified")
 	}
 
+	// Shielded Step: a fortified unit that steps keeps its shield in the new
+	// square (even when the step captures) until the start of its owner's
+	// next turn. Any other action ends the owner's shield.
+	shielded := m.Grid[Idx(fromX, fromY)].IsFort()
 	m.Grid[Idx(fromX, fromY)] = CellEmpty
-	m.Grid[Idx(toX, toY)] = unitCell(playerNum) // captures; also clears own fortify
+	if shielded {
+		m.Grid[Idx(toX, toY)] = fortCell(playerNum)
+	} else {
+		m.Grid[Idx(toX, toY)] = unitCell(playerNum) // a capture overwrites the enemy
+		m.dropShield(playerNum)
+	}
 	m.endAction(currentHeight)
 }
 
-// ApplyFortify fortifies one of playerNum's units until the start of that
-// player's next turn. Fortify then has a cooldown of FortCooldownTurns of the
-// player's own turns: after fortifying on turn t, it is illegal on t+1 and
-// legal again on t+2.
+// dropShield ends player p's fortification (used when p acts without
+// stepping its fortified unit).
+func (m *Match) dropShield(p uint8) {
+	for i, c := range m.Grid {
+		if c == fortCell(p) {
+			m.Grid[i] = unitCell(p)
+		}
+	}
+}
+
+// ApplyFortify fortifies one of playerNum's units. The shield lasts through
+// the opponent's reply and through the player's next turn IF that turn steps
+// the fortified unit (Shielded Step: it carries the shield into its new
+// square for one more reply); any other action on that turn ends it. Fortify
+// has a cooldown of FortCooldownTurns of the player's own turns: after
+// fortifying on turn t it is illegal on t+1 and legal again on t+2, when any
+// remaining shield is gone.
 func (m *Match) ApplyFortify(playerNum uint8, x, y int, currentHeight int64) {
 	m.assertCanAct(playerNum)
 	if !InBounds(x, y) {
@@ -386,7 +426,7 @@ func (m *Match) endAction(currentHeight int64) {
 		m.finish(mover, "elimination")
 		return
 	}
-	m.addScore(mover, countControl(m.Grid, mover))
+	m.addScore(mover, territoryPoints(m.Grid, mover))
 
 	m.Turn = next
 	m.beginTurn(next)
@@ -408,14 +448,15 @@ func (m *Match) endAction(currentHeight int64) {
 }
 
 // beginTurn clears p's fortifications and ticks down p's Fortify cooldown.
+// beginTurn ticks p's Fortify cooldown. While the cooldown is still running
+// (the turn right after Fortify) p's shield stays up so the unit can make a
+// Shielded Step; once the cooldown reaches 0 any shield of p is gone.
 func (m *Match) beginTurn(p uint8) {
-	for i, c := range m.Grid {
-		if c == fortCell(p) {
-			m.Grid[i] = unitCell(p)
-		}
-	}
 	if cd := m.fortCooldown(p); cd > 0 {
 		m.setFortCooldown(p, cd-1)
+	}
+	if m.fortCooldown(p) == 0 {
+		m.dropShield(p)
 	}
 }
 

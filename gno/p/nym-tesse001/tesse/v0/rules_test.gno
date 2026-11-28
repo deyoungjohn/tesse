@@ -248,7 +248,7 @@ func TestFlankBreak(t *testing.T) {
 	put(m, 2, 2, CellP2Fort)
 	put(m, 4, 4, CellP2Unit)
 	uassert.True(t, hasMove(m.LegalMoves(), Move{1, 2, 2, 2, false}))
-	uassert.True(t, strings.Contains(m.RenderMovesMarkdown(), `PlayMove("0000001", 1, 2, 2, 2)  // flank break capture, control zone`))
+	uassert.True(t, strings.Contains(m.RenderMovesMarkdown(), `PlayMove("0000001", 1, 2, 2, 2)  // flank break capture, center, 2 territory`))
 	m.ApplyMove(1, 1, 2, 2, 2, 20)
 	eqCell(t, CellP1Unit, at(m, 2, 2))
 	uassert.Equal(t, 1, m.UnitCount(2))
@@ -275,29 +275,96 @@ func TestFortifyLifecycleAndCooldown(t *testing.T) {
 	eqCell(t, CellP1Fort, at(m, 0, 2))
 	uassert.Equal(t, 2, m.FortCooldown(1))
 	uassert.Equal(t, uint8(2), m.Turn)
+	uassert.Equal(t, 3, m.UnitCount(1)) // a fortified unit is still a unit
 
-	// The fortified unit is still a unit: it doesn't block P1's own count.
-	uassert.Equal(t, 3, m.UnitCount(1))
-
-	// P2 replies; at the start of P1's next turn the fort clears, cooldown 2->1.
+	// P2 replies. At the start of P1's next turn the shield is STILL up
+	// (cooldown 2->1) so the unit may make a Shielded Step.
 	m.ApplyMove(2, 4, 2, 3, 2, 21)
-	eqCell(t, CellP1Unit, at(m, 0, 2))
+	eqCell(t, CellP1Fort, at(m, 0, 2))
 	uassert.Equal(t, 1, m.FortCooldown(1))
 	expectPanic(t, "fortify on cooldown", func() { m.ApplyFortify(1, 0, 1, 22) })
 	for _, mv := range m.LegalMoves() {
 		uassert.False(t, mv.IsFortify, "fortify listed while on cooldown")
 	}
 
-	// P1 moves, P2 moves; cooldown 1->0 and fortify is legal again.
+	// Shielded Step: the fortified unit steps and keeps its shield.
 	m.ApplyMove(1, 0, 2, 1, 2, 22)
+	eqCell(t, CellP1Fort, at(m, 1, 2))
+	eqCell(t, CellEmpty, at(m, 0, 2))
+
+	// P2 moves; at the start of P1's turn the cooldown hits 0 and the shield drops.
 	m.ApplyMove(2, 3, 2, 3, 1, 23)
 	uassert.Equal(t, 0, m.FortCooldown(1))
+	eqCell(t, CellP1Unit, at(m, 1, 2))
 	uassert.True(t, hasMove(m.LegalMoves(), Move{1, 2, 1, 2, true}))
 	m.ApplyFortify(1, 1, 2, 24)
 	eqCell(t, CellP1Fort, at(m, 1, 2))
+	uassert.Equal(t, 0, m.FortCooldown(2)) // P2's own cooldown never touched
+}
 
-	// P2's own cooldown was never touched.
-	uassert.Equal(t, 0, m.FortCooldown(2))
+func TestShieldDropsWhenAnotherUnitMoves(t *testing.T) {
+	m := newStarted()
+	m.ApplyFortify(1, 0, 2, 20)
+	m.ApplyMove(2, 4, 2, 3, 2, 21)
+	m.ApplyMove(1, 0, 1, 1, 1, 22) // moves a DIFFERENT unit: shield ends now
+	eqCell(t, CellP1Unit, at(m, 0, 2))
+}
+
+func TestShieldedStepIntoContestedSquare(t *testing.T) {
+	// P1 fortifies (1,2), then marches it into the center (2,2) next to P2's
+	// (3,2). P2 cannot capture it without a flanker; with one, it can.
+	m := crafted()
+	put(m, 1, 2, CellP1Unit)
+	put(m, 0, 0, CellP1Unit)
+	put(m, 3, 2, CellP2Unit)
+	put(m, 4, 4, CellP2Unit)
+	m.ApplyFortify(1, 1, 2, 20)
+	m.ApplyMove(2, 4, 4, 4, 3, 21)
+	m.ApplyMove(1, 1, 2, 2, 2, 22) // Shielded Step into the center
+	eqCell(t, CellP1Fort, at(m, 2, 2))
+	expectPanic(t, "target is fortified", func() { m.ApplyMove(2, 3, 2, 2, 2, 23) })
+	uassert.False(t, hasMove(m.LegalMoves(), Move{3, 2, 2, 2, false}))
+	uassert.True(t, strings.Contains(m.RenderBoardMarkdown(), "| **2** | . | + | P1* | P2 | . |"))
+
+	// Same idea, but P2 answers the Fortify by bringing a flanker to (2,3):
+	// the shielded unit is then capturable with a Flank Break.
+	m2 := crafted()
+	put(m2, 1, 2, CellP1Unit)
+	put(m2, 0, 0, CellP1Unit)
+	put(m2, 3, 2, CellP2Unit)
+	put(m2, 3, 3, CellP2Unit)
+	m2.ApplyFortify(1, 1, 2, 20)
+	m2.ApplyMove(2, 3, 3, 2, 3, 21) // flanker to (2,3)
+	m2.ApplyMove(1, 1, 2, 2, 2, 22) // Shielded Step into the center
+	eqCell(t, CellP1Fort, at(m2, 2, 2))
+	m2.ApplyMove(2, 3, 2, 2, 2, 23) // Flank Break: (2,3) is adjacent
+	eqCell(t, CellP2Unit, at(m2, 2, 2))
+	uassert.Equal(t, 1, m2.UnitCount(1))
+}
+
+func TestShieldedStepCaptureKeepsShield(t *testing.T) {
+	m := crafted()
+	put(m, 1, 2, CellP1Unit)
+	put(m, 0, 0, CellP1Unit)
+	put(m, 2, 2, CellP2Unit)
+	put(m, 4, 4, CellP2Unit)
+	m.ApplyFortify(1, 1, 2, 20)
+	m.ApplyMove(2, 4, 4, 4, 3, 21)
+	uassert.True(t, strings.Contains(m.RenderMovesMarkdown(), `PlayMove("0000001", 1, 2, 2, 2)  // shielded step, capture, center, 2 territory`), m.RenderMovesMarkdown())
+	m.ApplyMove(1, 1, 2, 2, 2, 22) // shielded capture
+	eqCell(t, CellP1Fort, at(m, 2, 2))
+	uassert.Equal(t, 1, m.UnitCount(2))
+}
+
+func TestCenterBanksTwoTerritory(t *testing.T) {
+	m := crafted()
+	put(m, 2, 1, CellP1Unit)
+	put(m, 4, 4, CellP2Unit)
+	m.ApplyMove(1, 2, 1, 2, 2, 20) // onto the true center
+	uassert.Equal(t, 2, m.P1Score)
+	m.ApplyMove(2, 4, 4, 4, 3, 21)
+	m.ApplyMove(1, 2, 2, 1, 2, 22) // a normal Control Zone square banks 1
+	uassert.Equal(t, 3, m.P1Score)
 }
 
 func TestFortifyRejections(t *testing.T) {
@@ -310,7 +377,8 @@ func TestFortifyRejections(t *testing.T) {
 
 func TestFortifiedUnitBlocksOpponentThenClears(t *testing.T) {
 	// P1 fortifies (1,2) next to P2's (2,2). P2 cannot capture it without a
-	// flank. Next P1 turn the fort is gone.
+	// flank. The shield survives into P1's next turn and drops when P1 acts
+	// with another unit.
 	m := crafted()
 	put(m, 1, 2, CellP1Unit)
 	put(m, 0, 0, CellP1Unit)
@@ -319,6 +387,8 @@ func TestFortifiedUnitBlocksOpponentThenClears(t *testing.T) {
 	m.ApplyFortify(1, 1, 2, 20)
 	expectPanic(t, "target is fortified", func() { m.ApplyMove(2, 2, 2, 1, 2, 21) })
 	m.ApplyMove(2, 4, 4, 4, 3, 21)
+	eqCell(t, CellP1Fort, at(m, 1, 2))
+	m.ApplyMove(1, 0, 0, 1, 0, 22)
 	eqCell(t, CellP1Unit, at(m, 1, 2))
 }
 
@@ -589,7 +659,7 @@ func TestRenderMoves(t *testing.T) {
 	put(c, 1, 2, CellP1Unit)
 	put(c, 2, 2, CellP2Unit)
 	put(c, 4, 4, CellP2Unit)
-	uassert.True(t, strings.Contains(c.RenderMovesMarkdown(), "PlayMove(\"0000001\", 1, 2, 2, 2)  // capture, control zone"))
+	uassert.True(t, strings.Contains(c.RenderMovesMarkdown(), "PlayMove(\"0000001\", 1, 2, 2, 2)  // capture, center, 2 territory"))
 
 	done := crafted()
 	put(done, 1, 2, CellP1Unit)
