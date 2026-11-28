@@ -31,7 +31,10 @@ export const NETWORKS = {
 // 1ugnot / 1000 gas on Onyx). Generous limits, small fees.
 export const MOVE_GAS = { wanted: 14_000_000n, fee: "14000ugnot" };
 export const SETUP_GAS = { wanted: 25_000_000, fee: "25000ugnot" };
-export const SESSION_SPEND_LIMIT = "3000000ugnot"; // 3 GNOT of gas, ~200 moves
+// The cap covers gas AND storage deposits: creating a match locks ~0.52 GNOT
+// of storage (refunded later to whoever prunes it), so budget per match is
+// ~0.7 GNOT. 10 GNOT is about 14 matches per session.
+export const SESSION_SPEND_LIMIT = "10000000ugnot";
 export const SESSION_HOURS = 6;
 export const SESSION_SECONDS = SESSION_HOURS * 3600;
 
@@ -298,4 +301,22 @@ export async function waitForTx(net, hash, timeoutMs = 45000) {
     await new Promise((r) => setTimeout(r, 1000));
   }
   throw new Error("transaction not found in a block yet; check gnoweb in a moment");
+}
+
+/** True when the chain refused a session-signed tx because of the session (expired, scope, budget). */
+export function isSessionRefusal(e) {
+  const text = [e?.log, e?.message, String(e)].filter(Boolean).join("\n");
+  return /session not allowed|SessionNotAllowed|session (has )?expired|spend limit|session account not found|ObjectNotFound/i.test(text);
+}
+
+/** Remaining session budget in ugnot, or null if unknown. */
+export async function sessionBudget(prov, master, sessionWallet) {
+  try {
+    const info = await prov.getSession(master, await sessionWallet.getAddress());
+    const lim = parseInt(String(info.spend_limit || "0"), 10);
+    const used = parseInt(String(info.spend_used || "0"), 10);
+    return { limit: lim, used, left: Math.max(0, lim - used), expiresAt: Number(info.expires_at || 0) };
+  } catch {
+    return null;
+  }
 }

@@ -1,8 +1,8 @@
 // Tesse Direct Play board. See chain.js for the session-key flow.
 import {
   NETWORKS, REALM, SESSION_SECONDS, callMessage, chainHeight, createMatchArgs, createSessionMessage, extractMatchId,
-  fortify, friendlyError, getMatch, joinMatchArgs, legalMoves, loadSessionKey, newSessionKeyHex, playMove, provider,
-  revokeSessionMessage, saveSessionKey, sessionCall, sessionWalletFromHex, waitForTx, wipeSessionKey,
+  friendlyError, getMatch, isSessionRefusal, joinMatchArgs, legalMoves, loadSessionKey, newSessionKeyHex, provider,
+  revokeSessionMessage, saveSessionKey, sessionBudget, sessionCall, sessionWalletFromHex, waitForTx, wipeSessionKey,
 } from "./chain.js";
 
 const $ = (id) => document.getElementById(id);
@@ -22,6 +22,7 @@ const state = {
   height: 0,
   busy: false,
   lastGrid: null,
+  budget: null,
 };
 const net = () => NETWORKS[state.netName];
 
@@ -140,7 +141,14 @@ function endLocalSession() {
 async function arenaCall(func, args) {
   const a = await connectWallet();
   if (state.wallet) {
-    return sessionCall(state.prov, state.wallet, state.master, func, args);
+    try {
+      return await sessionCall(state.prov, state.wallet, state.master, func, args);
+    } catch (e) {
+      if (!isSessionRefusal(e)) throw e;
+      // Expired or out of budget: renew with ONE popup that also does the call.
+      endLocalSession();
+      toast("Session used up or expired: approve one Adena popup to renew it.");
+    }
   }
   const keyHex = newSessionKeyHex();
   const w = await sessionWalletFromHex(keyHex);
@@ -306,7 +314,7 @@ function onCell(x, y, target) {
     state.selected = null;
     guarded(async () => {
       toast("Move submitted…");
-      await playMove(state.prov, state.wallet, state.master, state.matchId, sel.x, sel.y, x, y);
+      await arenaCall("PlayMove", [state.matchId, sel.x, sel.y, x, y]);
       await refresh();
     });
     return;
@@ -330,16 +338,24 @@ function drawSession() {
     return;
   }
   const mins = Math.max(0, Math.round((meta.expiresAt - Date.now() / 1000) / 60));
-  el.innerHTML = `Session key active for ${Math.floor(mins / 60)}h ${mins % 60}m (Tesse arena only, 3 GNOT gas cap). ` +
+  const b = state.budget;
+  const budget = b ? ` · budget ${((b.left) / 1e6).toFixed(2)} of ${(b.limit / 1e6).toFixed(0)} GNOT left (~${Math.floor(b.left / 700000)} matches)` : "";
+  el.innerHTML = `Session key active for ${Math.floor(mins / 60)}h ${mins % 60}m, Tesse arena only${budget}. ` +
     `<a href="#" id="revoke">Revoke now</a> · <a href="#" id="forget">Forget in this tab</a>`;
   $("revoke").onclick = (e) => {
     e.preventDefault();
     guarded(async () => {
       const a = await connectWallet();
-      ok(await a.DoContract({ messages: [await revokeSessionMessage(state.master, state.wallet)], memo: "Tesse: revoke session" }), "Revoke");
+      const meta = loadMeta();
+      const until = meta ? new Date(meta.expiresAt * 1000).toLocaleTimeString() : "its expiry";
+      try {
+        ok(await a.DoContract({ messages: [await revokeSessionMessage(state.master, state.wallet)], memo: "Tesse: revoke session", commit: true }), "Revoke");
+        toast("Session revoked on-chain.");
+      } catch (e) {
+        toast(`Adena could not revoke it (${friendlyError(e)}). The key is forgotten in this tab; on-chain it can only act in the Tesse arena and expires at ${until}.`, true);
+      }
       endLocalSession();
       drawSession();
-      toast("Session revoked on-chain.");
     });
   };
   $("forget").onclick = (e) => {
@@ -363,6 +379,7 @@ async function refresh() {
   $("status").innerHTML = statusText();
   $("join").hidden = !(!m.Player2 && !m.Winner && m.Player1 !== state.master);
   $("gameover").hidden = !m.Winner;
+  if (state.wallet && state.master) state.budget = await sessionBudget(state.prov, state.master, state.wallet);
   drawPlayers();
   drawBoard();
   drawSession();
@@ -417,7 +434,7 @@ async function boot() {
     if (!s) throw new Error("Select one of your units first.");
     state.selected = null;
     toast("Fortify submitted…");
-    await fortify(state.prov, state.wallet, state.master, state.matchId, s.x, s.y);
+    await arenaCall("Fortify", [state.matchId, s.x, s.y]);
     await refresh();
   });
   show();
