@@ -721,3 +721,26 @@ func TestTerritoryNotBankedOnElimination(t *testing.T) {
 	uassert.Equal(t, "elimination", m.WinReason)
 	uassert.Equal(t, 0, m.P1Score)
 }
+
+func TestSwapSeats(t *testing.T) {
+	open := NewMatch("0000001", alice, aliceD, ModeDirectSession, StanceBalanced, DefaultConfig(), 10)
+	expectPanic(t, "match has not started", func() { open.SwapSeats() })
+
+	m := newStarted() // alice (Direct, aliceD) vs bob (Coach, bobD, Aggressive)
+	before := m.Grid
+	m.SwapSeats()
+	uassert.Equal(t, bob, m.Player1)
+	uassert.Equal(t, bobD, m.Player1Delegate)
+	eqMode(t, ModeCoachAgent, m.Player1Mode)
+	eqStance(t, StanceAggressive, m.Player1Stance)
+	uassert.Equal(t, alice, m.Player2)
+	uassert.Equal(t, aliceD, m.Player2Delegate)
+	eqMode(t, ModeDirectSession, m.Player2Mode)
+	uassert.True(t, m.Grid == before, "the board must not change")
+	uassert.Equal(t, uint8(1), m.Turn)
+	uassert.Equal(t, uint8(1), m.PlayerNumFor(bob))
+	uassert.Equal(t, uint8(2), m.PlayerNumFor(aliceD))
+
+	m.ApplyMove(1, 0, 2, 1, 2, 20)
+	expectPanic(t, "seats can only be swapped before the first action", func() { m.SwapSeats() })
+}

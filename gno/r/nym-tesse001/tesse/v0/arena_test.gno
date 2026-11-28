@@ -23,6 +23,7 @@ func reset() {
 	matches = avl.Tree{}
 	openIndex = avl.Tree{}
 	botLevels = avl.Tree{}
+	seats = avl.Tree{}
 	openByCreator = avl.Tree{}
 	leaderboard = avl.Tree{}
 	uniqueHumans = avl.Tree{}
@@ -308,14 +309,14 @@ func TestReadAPIsReturnCopies(cur realm, t *testing.T) {
 func TestCreateMatchVsBot(cur realm, t *testing.T) {
 	reset()
 	testing.SetRealm(testing.NewCodeRealm("gno.land/r/test/evil"))
-	uassert.AbortsWithMessage(t, cur, "must be called directly by a user (MsgCall)", func() { CreateMatchVsBot(cross(cur), 3, 100) })
+	uassert.AbortsWithMessage(t, cur, "must be called directly by a user (MsgCall)", func() { CreateMatchVsBot(cross(cur), 3, 100, 1, "") })
 
 	testing.SetRealm(testing.NewUserRealm(alice))
-	uassert.AbortsWithMessage(t, cur, "invalid bot level: use 1 (Easy), 2 (Medium) or 3 (Hard)", func() { CreateMatchVsBot(cross(cur), 0, 100) })
-	uassert.AbortsWithMessage(t, cur, "invalid bot level: use 1 (Easy), 2 (Medium) or 3 (Hard)", func() { CreateMatchVsBot(cross(cur), 4, 100) })
-	uassert.AbortsWithMessage(t, cur, "timeoutBlocks must be between 20 and 20000", func() { CreateMatchVsBot(cross(cur), 3, 5) })
+	uassert.AbortsWithMessage(t, cur, "invalid bot level: use 1 (Easy), 2 (Medium) or 3 (Hard)", func() { CreateMatchVsBot(cross(cur), 0, 100, 1, "") })
+	uassert.AbortsWithMessage(t, cur, "invalid bot level: use 1 (Easy), 2 (Medium) or 3 (Hard)", func() { CreateMatchVsBot(cross(cur), 4, 100, 1, "") })
+	uassert.AbortsWithMessage(t, cur, "timeoutBlocks must be between 20 and 20000", func() { CreateMatchVsBot(cross(cur), 3, 5, 1, "") })
 
-	id := CreateMatchVsBot(cross(cur), BotHard, 100)
+	id := CreateMatchVsBot(cross(cur), BotHard, 100, 1, "")
 	uassert.Equal(t, BotHard, BotLevel(id))
 	uassert.Equal(t, "Hard", BotLevelName(BotLevel(id)))
 	m := GetMatch(id)
@@ -324,9 +325,9 @@ func TestCreateMatchVsBot(cur realm, t *testing.T) {
 	uassert.Equal(t, uint8(0), BotLevel("0000099"))
 
 	// Shares the open-match cap with CreateMatch.
-	CreateMatchVsBot(cross(cur), BotEasy, 100)
+	CreateMatchVsBot(cross(cur), BotEasy, 100, 1, "")
 	CreateMatch(cross(cur), 0, 0, "", 100)
-	uassert.AbortsWithMessage(t, cur, "too many open matches: cancel one or wait for an opponent", func() { CreateMatchVsBot(cross(cur), 2, 100) })
+	uassert.AbortsWithMessage(t, cur, "too many open matches: cancel one or wait for an opponent", func() { CreateMatchVsBot(cross(cur), 2, 100, 1, "") })
 
 	// Cancel clears the request.
 	CancelMatch(cross(cur), id)

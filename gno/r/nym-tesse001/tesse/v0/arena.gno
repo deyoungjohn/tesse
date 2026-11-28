@@ -110,6 +110,9 @@ func authorizeTurn(m *ts.Match, who address) uint8 {
 	if m.IsFinished() {
 		panic("match is over")
 	}
+	if CoinPending(m.ID) {
+		panic("waiting for the coin flip: the match creator must reveal it first")
+	}
 	p := m.PlayerNumFor(who)
 	if p == 0 || p != m.Turn {
 		panic("unauthorized: caller is not the active player or its delegate")
@@ -146,28 +149,40 @@ func finishMatch(m *ts.Match) {
 // 2 Defensive. delegate: an extra address allowed to play your turns (your
 // browser session key or your AI agent), or empty for none. timeoutBlocks:
 // how long each player may take per turn (20..20000 blocks).
+// The creator plays Player 1; use CreateMatchWithSide to choose Player 2 or a
+// coin flip.
 func CreateMatch(cur realm, mode uint8, stance uint8, delegate address, timeoutBlocks int64) string {
 	assertUserCall(cur)
-	return createMatch(caller(cur), mode, stance, delegate, timeoutBlocks)
+	return createMatch(caller(cur), mode, stance, delegate, timeoutBlocks, SideP1, "")
 }
 
-// CreateMatchVsBot opens a Direct Play match and asks the House Bot to take
-// the Player 2 seat at the chosen difficulty: 1 Easy, 2 Medium, 3 Hard. The
-// bot is an off-chain alpha-beta player that watches for these requests.
-func CreateMatchVsBot(cur realm, level uint8, timeoutBlocks int64) string {
+// CreateMatchWithSide is CreateMatch plus a side choice: side 1 = Player 1,
+// 2 = Player 2, 0 = fair coin flip, which needs coinCommit =
+// hex(sha256(secret)) (see CoinCommit and RevealCoin in seats.gno).
+func CreateMatchWithSide(cur realm, mode uint8, stance uint8, delegate address, timeoutBlocks int64, side uint8, coinCommit string) string {
+	assertUserCall(cur)
+	return createMatch(caller(cur), mode, stance, delegate, timeoutBlocks, side, coinCommit)
+}
+
+// CreateMatchVsBot opens a Direct Play match for the House Bot at the chosen
+// difficulty (1 Easy, 2 Medium, 3 Hard). side picks your seat as in
+// CreateMatchWithSide; the bot takes the other one. The bot is an off-chain
+// alpha-beta player that watches for these requests.
+func CreateMatchVsBot(cur realm, level uint8, timeoutBlocks int64, side uint8, coinCommit string) string {
 	assertUserCall(cur)
 	if level < BotEasy || level > BotHard {
 		panic("invalid bot level: use 1 (Easy), 2 (Medium) or 3 (Hard)")
 	}
-	id := createMatch(caller(cur), uint8(ts.ModeDirectSession), uint8(ts.StanceBalanced), address(""), timeoutBlocks)
+	id := createMatch(caller(cur), uint8(ts.ModeDirectSession), uint8(ts.StanceBalanced), address(""), timeoutBlocks, side, coinCommit)
 	botLevels.Set(id, level)
 	chain.Emit("HouseBotRequested", "id", id, "level", BotLevelName(level))
 	return id
 }
 
-func createMatch(p1 address, mode uint8, stance uint8, delegate address, timeoutBlocks int64) string {
+func createMatch(p1 address, mode uint8, stance uint8, delegate address, timeoutBlocks int64, side uint8, coinCommit string) string {
 	assertMode(mode)
 	assertStance(stance)
+	assertSide(side, coinCommit)
 	if timeoutBlocks < MinTimeoutBlocks || timeoutBlocks > MaxTimeoutBlocks {
 		panic("timeoutBlocks must be between 20 and 20000")
 	}
@@ -184,10 +199,11 @@ func createMatch(p1 address, mode uint8, stance uint8, delegate address, timeout
 
 	matches.Set(id, m)
 	openIndex.Set(id, true)
+	seats.Set(id, &seatState{Side: side, Commit: coinCommit})
 	setOpenCount(p1, openCount(p1)+1)
 	notePlayer(p1)
 	counters.Created++
-	chain.Emit("MatchCreated", "id", id, "p1", p1.String(), "mode", ModeName(ts.PlayMode(mode)))
+	chain.Emit("MatchCreated", "id", id, "p1", p1.String(), "mode", ModeName(ts.PlayMode(mode)), "side", SideName(side))
 	return id
 }
 
@@ -198,10 +214,12 @@ func JoinMatch(cur realm, matchID string, mode uint8, stance uint8, delegate add
 	assertStance(stance)
 	m := mustGet(matchID)
 	p2 := caller(cur)
-	m.Join(p2, delegate, ts.PlayMode(mode), ts.Stance(stance), runtime.ChainHeight())
+	h := runtime.ChainHeight()
+	m.Join(p2, delegate, ts.PlayMode(mode), ts.Stance(stance), h)
 
 	openIndex.Remove(matchID)
-	setOpenCount(m.Player1, openCount(m.Player1)-1)
+	setOpenCount(m.Player1, openCount(m.Player1)-1) // the creator, before any seat swap
+	resolveSeatsOnJoin(m, p2, h)
 	notePlayer(p2)
 	noteStarted(m)
 	chain.Emit("MatchJoined", "id", matchID, "p2", p2.String(), "mode", ModeName(ts.PlayMode(mode)))
@@ -220,6 +238,7 @@ func CancelMatch(cur realm, matchID string) {
 	matches.Remove(matchID)
 	openIndex.Remove(matchID)
 	botLevels.Remove(matchID)
+	seats.Remove(matchID)
 	setOpenCount(m.Player1, openCount(m.Player1)-1)
 	counters.Cancelled++
 	chain.Emit("MatchCancelled", "id", matchID)
@@ -281,6 +300,7 @@ func PruneMatch(cur realm, matchID string) {
 	}
 	matches.Remove(matchID)
 	botLevels.Remove(matchID)
+	seats.Remove(matchID)
 	counters.Pruned++
 	chain.Emit("MatchPruned", "id", matchID, "by", caller(cur).String())
 }

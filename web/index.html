@@ -38,6 +38,12 @@
         <label><input type="radio" name="opp" value="3" /> House Bot · <b>Hard</b></label>
         <label><input type="radio" name="opp" value="0" /> A human <span class="muted">(share the link)</span></label>
       </fieldset>
+      <fieldset class="opponent">
+        <legend>Play as</legend>
+        <label><input type="radio" name="side" value="0" checked /> 🪙 <b>Coin flip</b> <span class="muted">(fair, commit-reveal)</span></label>
+        <label><input type="radio" name="side" value="1" /> <b>Player 1</b> <span class="muted">(moves first)</span></label>
+        <label><input type="radio" name="side" value="2" /> <b>Player 2</b> <span class="muted">(moves last)</span></label>
+      </fieldset>
       <div class="row">
         <label>Time per move
           <select id="timeout">

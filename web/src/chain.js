@@ -330,3 +330,31 @@ export async function botLevel(net, id) {
 }
 
 export const BOT_LEVEL_NAMES = ["", "Easy", "Medium", "Hard"];
+
+// ---------------------------------------------------------------------------
+// Seats and the fair coin flip (commit-reveal, see seats.gno in the realm)
+
+/** A fresh 32-byte random secret (hex) and its commitment hex(sha256(secret)). */
+export async function newCoinSecret() {
+  const b = new Uint8Array(32);
+  globalThis.crypto.getRandomValues(b);
+  const secret = hex(b);
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
+  return { secret, commit: hex(new Uint8Array(digest)) };
+}
+
+async function evalExpr(net, expr) {
+  return abciQuery(net, "vm/qeval", `${REALM}.${expr}`);
+}
+
+/** {pending, creatorSeat, side} for a match. */
+export async function seatInfo(net, id) {
+  if (!/^[0-9]{1,20}$/.test(id)) return { pending: false, creatorSeat: 0, side: 1 };
+  const [p, c, s] = await Promise.all([
+    evalExpr(net, `CoinPending("${id}")`),
+    evalExpr(net, `CreatorSeat("${id}")`),
+    evalExpr(net, `SidePreference("${id}")`),
+  ]);
+  const num = (out) => Number((/^\((\d+) uint8\)/.exec(out) || [0, 0])[1]);
+  return { pending: /^\(true bool\)/.test(p), creatorSeat: num(c), side: num(s) };
+}

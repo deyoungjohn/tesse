@@ -71,7 +71,7 @@ func TestRenderMatchStates(cur realm, t *testing.T) {
 	id := CreateMatch(cross(cur), 0, 0, aliceD, 100)
 
 	open := Render("match/" + id)
-	has(t, open, "**Waiting for Player 2.**")
+	has(t, open, "**Waiting for an opponent.**")
 	has(t, open, `label="Join in Coach Mode"`)
 	has(t, open, `label="Cancel (creator)"`)
 	has(t, open, "_No legal moves: the match is not active._")
@@ -182,7 +182,7 @@ func TestRenderLiveTerritoryScore(cur realm, t *testing.T) {
 func TestRenderBotRequest(cur realm, t *testing.T) {
 	reset()
 	testing.SetRealm(testing.NewUserRealm(alice))
-	id := CreateMatchVsBot(cross(cur), BotMedium, 100)
+	id := CreateMatchVsBot(cross(cur), BotMedium, 100, 1, "")
 	has(t, Render("open"), "(wants House Bot: Medium)")
 	has(t, Render("match/"+id), "| Opponent | | House Bot (Medium) |")
 	has(t, Render("rules"), "Shielded Step")

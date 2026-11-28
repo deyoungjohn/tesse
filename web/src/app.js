@@ -1,6 +1,6 @@
 // Tesse Direct Play board. See chain.js for the session-key flow.
 import {
-  BOT_LEVEL_NAMES, botLevel, NETWORKS, REALM, SESSION_SECONDS, callMessage, chainHeight, createMatchArgs, createSessionMessage, extractMatchId,
+  BOT_LEVEL_NAMES, botLevel, newCoinSecret, NETWORKS, seatInfo, REALM, SESSION_SECONDS, callMessage, chainHeight, createMatchArgs, createSessionMessage, extractMatchId,
   friendlyError, getMatch, isSessionRefusal, joinMatchArgs, legalMoves, loadSessionKey, newSessionKeyHex, provider,
   revokeSessionMessage, saveSessionKey, sessionBudget, sessionCall, sessionWalletFromHex, waitForTx, wipeSessionKey,
 } from "./chain.js";
@@ -24,7 +24,10 @@ const state = {
   lastGrid: null,
   budget: null,
   botLevel: 0,
+  seats: { pending: false, creatorSeat: 0, side: 1 },
+  revealing: false,
 };
+const coinKey = (id) => `tesse.coin.${state.netName}.${id}`;
 const net = () => NETWORKS[state.netName];
 
 // ---------------------------------------------------------------------------
@@ -179,11 +182,15 @@ async function arenaCall(func, args) {
 async function createMatch() {
   const timeout = Number($("timeout").value);
   const level = Number(document.querySelector('input[name="opp"]:checked')?.value || 0);
+  const side = Number(document.querySelector('input[name="side"]:checked')?.value ?? 1);
+  // Coin flip: commit to a fresh secret now, reveal it once someone joins.
+  const coin = side === 0 ? await newCoinSecret() : { secret: "", commit: "" };
   const res = level > 0
-    ? await arenaCall("CreateMatchVsBot", [level, timeout])
-    : await arenaCall("CreateMatch", createMatchArgs(timeout));
+    ? await arenaCall("CreateMatchVsBot", [level, timeout, side, coin.commit])
+    : await arenaCall("CreateMatchWithSide", ["0", "0", "", timeout, side, coin.commit]);
   const id = extractMatchId(res);
   if (!id) throw new Error("Match created, but its ID was not found in the result. Check gnoweb.");
+  if (coin.secret) store.setItem(coinKey(id), coin.secret);
   openMatch(id);
   toast(level > 0 ? `Match ${id} created. The House Bot (${BOT_LEVEL_NAMES[level]}) joins in a few seconds.` : `Match ${id} created. Share the link with your opponent.`);
 }
@@ -224,9 +231,20 @@ function statusText() {
     const why = { control: "holding the Control Zone", elimination: "eliminating every unit", tiebreak: "the turn-16 tiebreak (Territory Score first)", timeout: "timeout", stalemate: "stalemate" }[m.WinReason] || m.WinReason;
     return `<b>${who} won</b> by ${why} · finished after ${m.TurnCount} of ${m.MaxTurns} turns`;
   }
-  if (!m.Player2) return me === 1 ? "<b>Waiting for an opponent.</b> Share this page's link." : "<b>Open match:</b> join as Player 2.";
+  if (!m.Player2) {
+    const how = state.seats.side === 0 ? "Seats are decided by a coin flip once someone joins." : `The creator plays Player ${state.seats.side}.`;
+    return me ? `<b>Waiting for an opponent.</b> ${how}` : `<b>Open match:</b> join it. ${how}`;
+  }
+  if (state.seats.pending) {
+    return state.master && store.getItem(coinKey(m.ID))
+      ? "🪙 <b>Flipping the coin…</b> (revealing your secret; keep this tab open)"
+      : "🪙 <b>Coin flip:</b> waiting for the match creator to reveal…";
+  }
   const left = Math.max(0, m.LastMoveHeight + m.TimeoutBlocks - state.height);
-  const turn = `<b>Turn ${m.TurnCount + 1} of ${m.MaxTurns}</b>`;
+  const toss = state.seats.side === 0 && state.seats.creatorSeat && m.TurnCount < 2
+    ? `🪙 The coin decided: ${me ? (myNum() === 1 ? "you are Player 1" : "you are Player 2") : `the creator plays Player ${state.seats.creatorSeat}`} · `
+    : "";
+  const turn = `${toss}<b>Turn ${m.TurnCount + 1} of ${m.MaxTurns}</b>`;
   const center = m.TurnCount + 1 < 6 ? ` · center win possible from turn 6` : "";
   if (me === m.Turn) return `${turn} · <b>Your move</b> · ${left} blocks left${center}`;
   if (me) return `${turn} · Opponent thinking… · ${left} blocks left${center}`;
@@ -377,6 +395,16 @@ async function refresh() {
   const [m, h] = await Promise.all([getMatch(net(), state.matchId), chainHeight(net())]);
   if (state.match && JSON.stringify(state.match.Grid) !== JSON.stringify(m.Grid)) state.lastGrid = state.match.Grid;
   if (!state.match || state.match.ID !== m.ID) state.botLevel = await botLevel(net(), state.matchId).catch(() => 0);
+  state.seats = await seatInfo(net(), state.matchId).catch(() => state.seats);
+  // Our own coin flip just got an opponent: reveal the secret (silently).
+  const secret = store.getItem(coinKey(m.ID));
+  if (state.seats.pending && secret && state.master && !state.revealing) {
+    state.revealing = true;
+    arenaCall("RevealCoin", [m.ID, secret])
+      .then(() => toast("🪙 Coin revealed."))
+      .catch((e) => toast(friendlyError(e), true))
+      .finally(() => { state.revealing = false; });
+  }
   state.match = m;
   state.height = h;
   const me = myNum();

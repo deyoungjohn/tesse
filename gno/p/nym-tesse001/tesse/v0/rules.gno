@@ -308,6 +308,23 @@ func (m *Match) Join(p2, p2Delegate address, p2Mode PlayMode, p2Stance Stance, c
 	m.LastMoveHeight = currentHeight
 }
 
+// SwapSeats exchanges the two players' seats (address, delegate, mode and
+// stance) after Player 2 has joined and before anyone has acted, so a realm
+// can honor a side choice or a coin flip. The board stays the same: Player 1
+// still starts on the left and moves first.
+func (m *Match) SwapSeats() {
+	if isZero(m.Player2) {
+		panic("match has not started")
+	}
+	if m.IsFinished() || m.TurnCount != 0 {
+		panic("seats can only be swapped before the first action")
+	}
+	m.Player1, m.Player2 = m.Player2, m.Player1
+	m.Player1Delegate, m.Player2Delegate = m.Player2Delegate, m.Player1Delegate
+	m.Player1Mode, m.Player2Mode = m.Player2Mode, m.Player1Mode
+	m.Player1Stance, m.Player2Stance = m.Player2Stance, m.Player1Stance
+}
+
 // ---------------------------------------------------------------------------
 // Turn actions. Every check runs before any mutation, and every violation
 // panics, so a failed action never leaves partial state.
