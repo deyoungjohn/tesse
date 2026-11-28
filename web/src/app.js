@@ -273,7 +273,11 @@ function drawPlayers() {
     const addr = p === 1 ? m.Player1 : m.Player2;
     const mode = p === 1 ? m.Player1Mode : m.Player2Mode;
     const label = me === p ? "You" : me ? "Opponent" : `Player ${p}`;
-    const botName = p === 2 && state.botLevel ? `House Bot · ${BOT_LEVEL_NAMES[state.botLevel]}` : "";
+    // The House Bot takes whichever seat the creator did not: creatorSeat is
+    // 1 or 2 once seats are settled; before that (open, or coin pending) the
+    // creator still sits in seat 1.
+    const botSeat = state.seats.creatorSeat ? 3 - state.seats.creatorSeat : 2;
+    const botName = state.botLevel && p === botSeat ? `House Bot · ${BOT_LEVEL_NAMES[state.botLevel]}` : "";
     if (!addr) {
       const wait = botName ? `${botName} is on its way…` : "Share this page's link. The House Bot joins after ~30 blocks if no human does.";
       return `<div class="pcard"><div class="who"><span class="dot p${p}"></span>Player ${p}</div>` +
