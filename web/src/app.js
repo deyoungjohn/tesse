@@ -1,6 +1,6 @@
 // Tesse Direct Play board. See chain.js for the session-key flow.
 import {
-  NETWORKS, REALM, SESSION_SECONDS, callMessage, chainHeight, createMatchArgs, createSessionMessage, extractMatchId,
+  BOT_LEVEL_NAMES, botLevel, NETWORKS, REALM, SESSION_SECONDS, callMessage, chainHeight, createMatchArgs, createSessionMessage, extractMatchId,
   friendlyError, getMatch, isSessionRefusal, joinMatchArgs, legalMoves, loadSessionKey, newSessionKeyHex, provider,
   revokeSessionMessage, saveSessionKey, sessionBudget, sessionCall, sessionWalletFromHex, waitForTx, wipeSessionKey,
 } from "./chain.js";
@@ -23,6 +23,7 @@ const state = {
   busy: false,
   lastGrid: null,
   budget: null,
+  botLevel: 0,
 };
 const net = () => NETWORKS[state.netName];
 
@@ -176,11 +177,15 @@ async function arenaCall(func, args) {
 // Lobby
 
 async function createMatch() {
-  const res = await arenaCall("CreateMatch", createMatchArgs(Number($("timeout").value)));
+  const timeout = Number($("timeout").value);
+  const level = Number(document.querySelector('input[name="opp"]:checked')?.value || 0);
+  const res = level > 0
+    ? await arenaCall("CreateMatchVsBot", [level, timeout])
+    : await arenaCall("CreateMatch", createMatchArgs(timeout));
   const id = extractMatchId(res);
   if (!id) throw new Error("Match created, but its ID was not found in the result. Check gnoweb.");
   openMatch(id);
-  toast(`Match ${id} created. Share the link with your opponent.`);
+  toast(level > 0 ? `Match ${id} created. The House Bot (${BOT_LEVEL_NAMES[level]}) joins in a few seconds.` : `Match ${id} created. Share the link with your opponent.`);
 }
 
 async function joinMatch() {
@@ -250,15 +255,17 @@ function drawPlayers() {
     const addr = p === 1 ? m.Player1 : m.Player2;
     const mode = p === 1 ? m.Player1Mode : m.Player2Mode;
     const label = me === p ? "You" : me ? "Opponent" : `Player ${p}`;
+    const botName = p === 2 && state.botLevel ? `House Bot · ${BOT_LEVEL_NAMES[state.botLevel]}` : "";
     if (!addr) {
+      const wait = botName ? `${botName} is on its way…` : "Share this page's link. The House Bot joins after ~30 blocks if no human does.";
       return `<div class="pcard"><div class="who"><span class="dot p${p}"></span>Player ${p}</div>` +
-        `<div class="addr">waiting to join…</div><div class="facts">The house bot joins after a few blocks if no human does.</div></div>`;
+        `<div class="addr">waiting to join…</div><div class="facts">${wait}</div></div>`;
     }
     const f = playerFacts(m, p);
     const cls = ["pcard", !winner && m.Player2 && m.Turn === p ? "active" : "", winner === p ? "winner" : ""].join(" ");
     return `<div class="${cls}">
       <div class="who"><span class="dot p${p}"></span>${label}
-        <span class="badge">${mode === 1 ? "AI agent" : "Human"}</span>${winner === p ? '<span class="badge">Winner</span>' : ""}</div>
+        <span class="badge">${botName || (mode === 1 ? "AI agent" : "Human")}</span>${winner === p ? '<span class="badge">Winner</span>' : ""}</div>
       <div class="addr" title="${addr}">P${p} · ${short(addr)}</div>
       <div class="facts"><span>Units <b>${f.units}</b></span><span>Center <b>${f.cz}/5</b></span>
         <span>Territory <b>${f.score}</b></span><span>Fortify <b>${f.fort}</b></span></div>
@@ -369,6 +376,7 @@ async function refresh() {
   if (!state.matchId) return;
   const [m, h] = await Promise.all([getMatch(net(), state.matchId), chainHeight(net())]);
   if (state.match && JSON.stringify(state.match.Grid) !== JSON.stringify(m.Grid)) state.lastGrid = state.match.Grid;
+  if (!state.match || state.match.ID !== m.ID) state.botLevel = await botLevel(net(), state.matchId).catch(() => 0);
   state.match = m;
   state.height = h;
   const me = myNum();
@@ -379,6 +387,10 @@ async function refresh() {
   $("status").innerHTML = statusText();
   $("join").hidden = !(!m.Player2 && !m.Winner && m.Player1 !== state.master);
   $("gameover").hidden = !m.Winner;
+  const myFort = me === 1 ? 4 : 5;
+  const shieldUp = me && me === m.Turn && !m.Winner && m.Player2 && m.Grid.includes(myFort) &&
+    (me === 1 ? m.P1FortCooldown : m.P2FortCooldown) === 1;
+  $("hintline").textContent = shieldUp ? "Your shield is up: step the ringed unit to carry its shield (Shielded Step), or it drops after this turn." : "";
   if (state.wallet && state.master) state.budget = await sessionBudget(state.prov, state.master, state.wallet);
   drawPlayers();
   drawBoard();

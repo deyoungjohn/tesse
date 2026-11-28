@@ -129,3 +129,9 @@ footer { text-align: center; color: var(--muted); font-size: 12px; padding: 16px
 .pcard .facts b { color: var(--text); }
 .gameover { display: flex; gap: 8px; justify-content: center; margin: 4px 0 14px; }
 .status { font-size: 16px; }
+
+.opponent { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px 12px; margin: 0 0 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; }
+.opponent legend { color: var(--muted); font-size: 13px; padding: 0 6px; }
+.opponent label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.muted { color: var(--muted); font-size: 12px; }
+.hintline { text-align: center; color: var(--target); font-size: 14px; margin: -6px 0 12px; min-height: 1em; }

@@ -306,7 +306,7 @@ export async function waitForTx(net, hash, timeoutMs = 45000) {
 /** True when the chain refused a session-signed tx because of the session (expired, scope, budget). */
 export function isSessionRefusal(e) {
   const text = [e?.log, e?.message, String(e)].filter(Boolean).join("\n");
-  return /session not allowed|SessionNotAllowed|session (has )?expired|spend limit|session account not found|ObjectNotFound/i.test(text);
+  return /session not allowed|SessionNotAllowed|session (has )?expired|spend limit|ObjectNotFound|session[^\n]*not found|not found[^\n]*session/i.test(text);
 }
 
 /** Remaining session budget in ugnot, or null if unknown. */
@@ -320,3 +320,13 @@ export async function sessionBudget(prov, master, sessionWallet) {
     return null;
   }
 }
+
+/** House Bot level a match requested at creation: 0 none, 1 Easy, 2 Medium, 3 Hard. */
+export async function botLevel(net, id) {
+  if (!/^[0-9]{1,20}$/.test(id)) return 0;
+  const out = await abciQuery(net, "vm/qeval", `${REALM}.BotLevel("${id}")`);
+  const m = /^\((\d+) uint8\)/.exec(out);
+  return m ? Number(m[1]) : 0;
+}
+
+export const BOT_LEVEL_NAMES = ["", "Easy", "Medium", "Hard"];

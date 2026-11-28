@@ -22,6 +22,7 @@ var (
 func reset() {
 	matches = avl.Tree{}
 	openIndex = avl.Tree{}
+	botLevels = avl.Tree{}
 	openByCreator = avl.Tree{}
 	leaderboard = avl.Tree{}
 	uniqueHumans = avl.Tree{}
@@ -302,4 +303,32 @@ func TestReadAPIsReturnCopies(cur realm, t *testing.T) {
 	uassert.True(t, s.Grid[ts.Idx(0, 3)] == ts.CellP1Unit)
 	uassert.Equal(t, 8, len(LegalMoves(id)))
 	uassert.Equal(t, 1, c.TurnCount)
+}
+
+func TestCreateMatchVsBot(cur realm, t *testing.T) {
+	reset()
+	testing.SetRealm(testing.NewCodeRealm("gno.land/r/test/evil"))
+	uassert.AbortsWithMessage(t, cur, "must be called directly by a user (MsgCall)", func() { CreateMatchVsBot(cross(cur), 3, 100) })
+
+	testing.SetRealm(testing.NewUserRealm(alice))
+	uassert.AbortsWithMessage(t, cur, "invalid bot level: use 1 (Easy), 2 (Medium) or 3 (Hard)", func() { CreateMatchVsBot(cross(cur), 0, 100) })
+	uassert.AbortsWithMessage(t, cur, "invalid bot level: use 1 (Easy), 2 (Medium) or 3 (Hard)", func() { CreateMatchVsBot(cross(cur), 4, 100) })
+	uassert.AbortsWithMessage(t, cur, "timeoutBlocks must be between 20 and 20000", func() { CreateMatchVsBot(cross(cur), 3, 5) })
+
+	id := CreateMatchVsBot(cross(cur), BotHard, 100)
+	uassert.Equal(t, BotHard, BotLevel(id))
+	uassert.Equal(t, "Hard", BotLevelName(BotLevel(id)))
+	m := GetMatch(id)
+	uassert.Equal(t, alice, m.Player1)
+	uassert.True(t, m.Player1Mode == ts.ModeDirectSession)
+	uassert.Equal(t, uint8(0), BotLevel("0000099"))
+
+	// Shares the open-match cap with CreateMatch.
+	CreateMatchVsBot(cross(cur), BotEasy, 100)
+	CreateMatch(cross(cur), 0, 0, "", 100)
+	uassert.AbortsWithMessage(t, cur, "too many open matches: cancel one or wait for an opponent", func() { CreateMatchVsBot(cross(cur), 2, 100) })
+
+	// Cancel clears the request.
+	CancelMatch(cross(cur), id)
+	uassert.Equal(t, uint8(0), BotLevel(id))
 }

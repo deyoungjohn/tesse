@@ -46,6 +46,14 @@ var (
 	openByCreator avl.Tree // Player1 address -> int (unjoined matches)
 	idGen         seqid.ID
 	webBoardURL   = "https://deyoungjohn.github.io/tesse/" // Direct Play board (Phase 6)
+	botLevels     avl.Tree                                 // match ID -> uint8 House Bot level requested at creation
+)
+
+// House Bot difficulty levels a player can request with CreateMatchVsBot.
+const (
+	BotEasy   uint8 = 1
+	BotMedium uint8 = 2
+	BotHard   uint8 = 3
 )
 
 // ---------------------------------------------------------------------------
@@ -140,12 +148,29 @@ func finishMatch(m *ts.Match) {
 // how long each player may take per turn (20..20000 blocks).
 func CreateMatch(cur realm, mode uint8, stance uint8, delegate address, timeoutBlocks int64) string {
 	assertUserCall(cur)
+	return createMatch(caller(cur), mode, stance, delegate, timeoutBlocks)
+}
+
+// CreateMatchVsBot opens a Direct Play match and asks the House Bot to take
+// the Player 2 seat at the chosen difficulty: 1 Easy, 2 Medium, 3 Hard. The
+// bot is an off-chain alpha-beta player that watches for these requests.
+func CreateMatchVsBot(cur realm, level uint8, timeoutBlocks int64) string {
+	assertUserCall(cur)
+	if level < BotEasy || level > BotHard {
+		panic("invalid bot level: use 1 (Easy), 2 (Medium) or 3 (Hard)")
+	}
+	id := createMatch(caller(cur), uint8(ts.ModeDirectSession), uint8(ts.StanceBalanced), address(""), timeoutBlocks)
+	botLevels.Set(id, level)
+	chain.Emit("HouseBotRequested", "id", id, "level", BotLevelName(level))
+	return id
+}
+
+func createMatch(p1 address, mode uint8, stance uint8, delegate address, timeoutBlocks int64) string {
 	assertMode(mode)
 	assertStance(stance)
 	if timeoutBlocks < MinTimeoutBlocks || timeoutBlocks > MaxTimeoutBlocks {
 		panic("timeoutBlocks must be between 20 and 20000")
 	}
-	p1 := caller(cur)
 	if openCount(p1) >= MaxOpenPerCreator {
 		panic("too many open matches: cancel one or wait for an opponent")
 	}
@@ -194,6 +219,7 @@ func CancelMatch(cur realm, matchID string) {
 	}
 	matches.Remove(matchID)
 	openIndex.Remove(matchID)
+	botLevels.Remove(matchID)
 	setOpenCount(m.Player1, openCount(m.Player1)-1)
 	counters.Cancelled++
 	chain.Emit("MatchCancelled", "id", matchID)
@@ -254,6 +280,7 @@ func PruneMatch(cur realm, matchID string) {
 		panic("prune delay not reached")
 	}
 	matches.Remove(matchID)
+	botLevels.Remove(matchID)
 	counters.Pruned++
 	chain.Emit("MatchPruned", "id", matchID, "by", caller(cur).String())
 }
@@ -270,6 +297,28 @@ func SetWebBoardURL(cur realm, url string) {
 	}
 	webBoardURL = url
 	chain.Emit("WebBoardURLUpdated", "url", url)
+}
+
+// BotLevel returns the House Bot level requested for a match (0 if none).
+func BotLevel(matchID string) uint8 {
+	v := botLevels.Get(matchID)
+	if v == nil {
+		return 0
+	}
+	return v.(uint8)
+}
+
+// BotLevelName returns Easy, Medium or Hard (empty for 0).
+func BotLevelName(level uint8) string {
+	switch level {
+	case BotEasy:
+		return "Easy"
+	case BotMedium:
+		return "Medium"
+	case BotHard:
+		return "Hard"
+	}
+	return ""
 }
 
 // WebBoardURL returns the Direct Play web client URL.

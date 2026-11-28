@@ -131,6 +131,22 @@ func (a arena) getMatch(id string) (*Match, error) {
 	return decodeMatch(res.Response.Data)
 }
 
+var uint8Result = regexp.MustCompile(`^\((\d+) uint8\)`)
+
+// botLevel returns the House Bot level a match requested (0 = none).
+func (a arena) botLevel(id string) (int, error) {
+	out, _, err := a.c.QEval(a.realm, fmt.Sprintf("BotLevel(%q)", id))
+	if err != nil {
+		return 0, err
+	}
+	m := uint8Result.FindStringSubmatch(out)
+	if m == nil {
+		return 0, fmt.Errorf("unexpected BotLevel result %q", out)
+	}
+	n, _ := strconv.Atoi(m[1])
+	return n, nil
+}
+
 func (a arena) render(path string) (string, error) {
 	out, _, err := a.c.Render(a.realm, path)
 	return out, err

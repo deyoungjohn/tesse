@@ -178,3 +178,13 @@ func TestRenderLiveTerritoryScore(cur realm, t *testing.T) {
 	has(t, Render("match/"+id), "**Territory Score: P1 2 – P2 1**")
 	has(t, Render("rules"), "Territory Score")
 }
+
+func TestRenderBotRequest(cur realm, t *testing.T) {
+	reset()
+	testing.SetRealm(testing.NewUserRealm(alice))
+	id := CreateMatchVsBot(cross(cur), BotMedium, 100)
+	has(t, Render("open"), "(wants House Bot: Medium)")
+	has(t, Render("match/"+id), "| Opponent | | House Bot (Medium) |")
+	has(t, Render("rules"), "Shielded Step")
+	has(t, Render("rules"), "2 for the true center (2,2)")
+}

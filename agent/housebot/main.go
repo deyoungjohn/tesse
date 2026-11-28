@@ -33,7 +33,7 @@ type bot struct {
 	maxGames  int
 	gasFee    string
 	gasWanted int64
-	games     map[string]bool // matches this bot is in
+	games     map[string]int // match ID -> search depth for that match
 	dryRun    bool
 }
 
@@ -45,8 +45,8 @@ func main() {
 		keyName   = flag.String("key", "tesse-housebot", "key name or address in the keybase")
 		passEnv   = flag.String("password-env", "TESSE_BOT_PASSWORD", "environment variable holding the key password")
 		realm     = flag.String("realm", "gno.land/r/nym-tesse001/tesse/v0", "arena realm")
-		depth     = flag.Int("depth", 3, "search depth: 1 easy, 3 medium, 5 hard")
-		joinAfter = flag.Int64("join-after-blocks", 3, "join an open match only after it has waited this many blocks")
+		depth     = flag.Int("depth", 3, "search depth for open matches that did not request a level (1 easy, 3 medium, 5 hard)")
+		joinAfter = flag.Int64("join-after-blocks", 30, "join an unflagged open match only after it has waited this many blocks; matches created with CreateMatchVsBot are joined at once")
 		maxGames  = flag.Int("max-games", 5, "maximum concurrent matches")
 		poll      = flag.Duration("poll", 2*time.Second, "poll interval")
 		gasFee    = flag.String("gas-fee", "20000ugnot", "gas fee per tx")
@@ -71,7 +71,7 @@ func main() {
 	b := &bot{
 		a: arena{c: &gnoclient.Client{Signer: signer, RPCClient: rpc}, realm: *realm}, self: info.GetAddress(),
 		depth: *depth, joinAfter: *joinAfter, maxGames: *maxGames, gasFee: *gasFee, gasWanted: *gasWanted,
-		games: map[string]bool{}, dryRun: *dryRun,
+		games: map[string]int{}, dryRun: *dryRun,
 	}
 	log.Printf("housebot %s on %s (%s), depth %d", b.self, *chainID, *realm, b.depth)
 	for {
@@ -105,14 +105,26 @@ func (b *bot) tick() error {
 		}
 		for _, id := range ids {
 			m, err := b.a.getMatch(id)
-			if err != nil || m.Player2 != "" || m.Player1 == b.self.String() || height-m.LastMoveHeight < b.joinAfter {
+			if err != nil || m.Player2 != "" || m.Player1 == b.self.String() {
 				continue
+			}
+			level, err := b.a.botLevel(id)
+			if err != nil {
+				log.Printf("bot level %s: %v", id, err)
+				continue
+			}
+			depth := b.depth
+			if level > 0 {
+				depth = levelDepth[level] // requested: join right away
+			} else if height-m.LastMoveHeight < b.joinAfter {
+				continue // give humans time to find each other first
 			}
 			if err := b.call("JoinMatch", id, "1", "0", ""); err != nil { // Coach mode: counts as Human vs Agent
 				log.Printf("join %s: %v", id, err)
 				continue
 			}
-			b.games[id] = true
+			log.Printf("joined %s at depth %d (requested level %d)", id, depth, level)
+			b.games[id] = depth
 			if len(b.games) >= b.maxGames {
 				break
 			}
@@ -161,15 +173,22 @@ func (b *bot) step(id string, height int64) error {
 		}
 		fallthrough
 	case m.Turn == me:
-		return b.move(m)
+		return b.move(m, b.games[m.ID])
 	}
 	return nil
 }
 
-func (b *bot) move(m *Match) error {
+// levelDepth maps the CreateMatchVsBot level (1 Easy, 2 Medium, 3 Hard) to a
+// search depth.
+var levelDepth = map[int]int{1: 1, 2: 3, 3: 5}
+
+func (b *bot) move(m *Match, depth int) error {
+	if depth <= 0 {
+		depth = b.depth
+	}
 	s := m.State()
 	start := time.Now()
-	mv := engine.BestMove(&s, b.depth)
+	mv := engine.BestMove(&s, depth)
 	chain, err := b.a.chainLegalMoves(m.ID)
 	if err != nil {
 		return err
@@ -181,7 +200,7 @@ func (b *bot) move(m *Match) error {
 		}
 		mv = chain[0]
 	}
-	log.Printf("match %s turn %d: %+v (searched in %s)", m.ID, m.TurnCount+1, mv, time.Since(start).Round(time.Millisecond))
+	log.Printf("match %s turn %d: %+v (depth %d, searched in %s)", m.ID, m.TurnCount+1, mv, depth, time.Since(start).Round(time.Millisecond))
 	if mv.IsFortify {
 		return b.call("Fortify", m.ID, itoa(mv.FromX), itoa(mv.FromY))
 	}

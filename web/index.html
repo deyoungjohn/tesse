@@ -31,6 +31,13 @@
         One Adena signature creates your match <em>and</em> authorizes a session key that can only play moves in the Tesse arena,
         expires in a few hours, and has a small gas cap. After that, every click is a real on-chain move with no popups.
       </p>
+      <fieldset class="opponent">
+        <legend>Opponent</legend>
+        <label><input type="radio" name="opp" value="1" /> House Bot · <b>Easy</b></label>
+        <label><input type="radio" name="opp" value="2" checked /> House Bot · <b>Medium</b></label>
+        <label><input type="radio" name="opp" value="3" /> House Bot · <b>Hard</b></label>
+        <label><input type="radio" name="opp" value="0" /> A human <span class="muted">(share the link)</span></label>
+      </fieldset>
       <div class="row">
         <label>Time per move
           <select id="timeout">
@@ -48,6 +55,7 @@
       <div class="score" id="score" aria-live="polite">Territory Score: P1 0 – P2 0</div>
       <div class="players" id="players"></div>
       <div class="status" id="status"></div>
+      <div class="hintline" id="hintline"></div>
       <div class="gameover" id="gameover" hidden>
         <button id="again" class="btn primary">Play again</button>
         <button id="tolobby" class="btn">New match settings</button>
@@ -72,9 +80,10 @@
         <ul>
           <li>Click one of your units, then a highlighted square: step one square up, down, left or right. Landing on an enemy captures it.</li>
           <li>A fortified enemy (ringed) can only be captured if another of your units is already next to it (Flank Break).</li>
-          <li><b>Fortify</b> protects a unit until your next turn, then it needs one turn to recharge.</li>
+          <li><b>Fortify</b> shields a unit through your opponent's reply, then needs one turn to recharge.</li>
+          <li><b>Shielded Step</b>: on your next turn, step the shielded (ringed) unit and it carries the shield into its new square, even when capturing, until your following turn. Use it to push into the center.</li>
           <li>From turn 6, hold 2+ Control Zone squares and more than your opponent at the start of your turn to win.</li>
-          <li>After each of your actions you bank 1 point per Control Zone square you hold: the <b>Territory Score</b> breaks ties at turn 16.</li>
+          <li>After each of your actions you bank 1 point per Control Zone square you hold, and <b>2 for the true center (2,2)</b>: the <b>Territory Score</b> breaks ties at turn 16.</li>
         </ul>
       </details>
       <p class="session-note" id="session-note"></p>
