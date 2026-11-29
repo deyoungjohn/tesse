@@ -29,3 +29,18 @@ func TestDecodeMatch(t *testing.T) {
 		t.Fatalf("grid: %v", s.Grid)
 	}
 }
+
+func TestParsersAcceptBase32MatchIDs(t *testing.T) {
+	// seqid IDs: "0000009" is followed by "000000a".
+	open := "| `000000a` | host | Direct | Player 1 | 100 blocks | join |\n| `0000009` | h | Direct | Coin flip | 100 blocks | j |"
+	ids := openRow.FindAllStringSubmatch(open, -1)
+	if len(ids) != 2 || ids[0][1] != "000000a" || ids[1][1] != "0000009" {
+		t.Fatalf("open rows: %v", ids)
+	}
+	if m := playLine.FindStringSubmatch(`PlayMove("000000a", 0, 2, 1, 2)  // control zone`); m == nil || m[1] != "000000a" {
+		t.Fatalf("play line: %v", m)
+	}
+	if m := fortLine.FindStringSubmatch(`Fortify("01HZ7Q3K9M2XR", 1, 2)  // fortify`); m == nil || m[1] != "01HZ7Q3K9M2XR" {
+		t.Fatalf("fortify line: %v", m)
+	}
+}

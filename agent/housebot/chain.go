@@ -152,10 +152,14 @@ func (a arena) render(path string) (string, error) {
 	return out, err
 }
 
+// Match IDs are seqid strings in Crockford base32 ("0000009", "000000a",
+// ...; 13 upper-case characters for very large IDs), not plain numbers.
+const idPattern = `[0-9a-zA-Z]{1,20}`
+
 var (
-	openRow  = regexp.MustCompile("\\| `([0-9]+)` \\|")
-	playLine = regexp.MustCompile(`PlayMove\("([0-9]+)", ([0-4]), ([0-4]), ([0-4]), ([0-4])\)`)
-	fortLine = regexp.MustCompile(`Fortify\("([0-9]+)", ([0-4]), ([0-4])\)`)
+	openRow  = regexp.MustCompile("\\| `(" + idPattern + ")` \\|")
+	playLine = regexp.MustCompile(`PlayMove\("(` + idPattern + `)", ([0-4]), ([0-4]), ([0-4]), ([0-4])\)`)
+	fortLine = regexp.MustCompile(`Fortify\("(` + idPattern + `)", ([0-4]), ([0-4])\)`)
 )
 
 func (a arena) openMatchIDs() ([]string, error) {

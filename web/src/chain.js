@@ -22,6 +22,11 @@ import { TransactionEndpoint } from "@gnolang/tm2-js-client";
 
 export const REALM = "gno.land/r/nym-tesse001/tesse/v0";
 
+// Match IDs are seqid strings in Crockford base32 ("0000009", "000000a", ...;
+// 13 upper-case characters for very large IDs), not plain numbers.
+export const MATCH_ID_RE = /^[0-9a-zA-Z]{1,20}$/;
+const ID = "[0-9a-zA-Z]{1,20}";
+
 export const NETWORKS = {
   onyx: { chainId: "onyx-1", rpc: "https://rpc.onyx.testnets.gno.land:443", web: "https://onyx.testnets.gno.land" },
   local: { chainId: "dev", rpc: "http://127.0.0.1:26657", web: "http://127.0.0.1:8888" },
@@ -181,7 +186,7 @@ async function abciQuery(net, path, data) {
 
 /** Returns the arena's value copy of a match as a plain object. */
 export async function getMatch(net, id) {
-  if (!/^[0-9]{1,20}$/.test(id)) throw new Error("bad match id");
+  if (!MATCH_ID_RE.test(id)) throw new Error("bad match id");
   const raw = await abciQuery(net, "vm/qeval_json", `${REALM}.GetMatch("${id}")`);
   return parseMatch(JSON.parse(raw));
 }
@@ -241,13 +246,13 @@ export function parseMatch(json) {
  * "Legal moves" block (the same surface AI agents read via gno_render).
  */
 export async function legalMoves(net, id) {
-  if (!/^[0-9]{1,20}$/.test(id)) throw new Error("bad match id");
+  if (!MATCH_ID_RE.test(id)) throw new Error("bad match id");
   const md = await abciQuery(net, "vm/qrender", `${REALM}:match/${id}`);
   const out = [];
-  for (const m of md.matchAll(/PlayMove\("(\d+)", (\d), (\d), (\d), (\d)\)/g)) {
+  for (const m of md.matchAll(new RegExp(`PlayMove\\("(${ID})", (\\d), (\\d), (\\d), (\\d)\\)`, "g"))) {
     if (m[1] === id) out.push({ fx: +m[2], fy: +m[3], tx: +m[4], ty: +m[5], fortify: false });
   }
-  for (const m of md.matchAll(/Fortify\("(\d+)", (\d), (\d)\)/g)) {
+  for (const m of md.matchAll(new RegExp(`Fortify\\("(${ID})", (\\d), (\\d)\\)`, "g"))) {
     if (m[1] === id) out.push({ fx: +m[2], fy: +m[3], tx: +m[2], ty: +m[3], fortify: true });
   }
   return out;
@@ -265,12 +270,12 @@ export async function revokeSessionMessage(master, sessionWallet) {
 /** Finds a CreateMatch result id in any tx result shape (events or return data). */
 export function extractMatchId(result) {
   const s = JSON.stringify(result, (_, v) => (typeof v === "bigint" ? v.toString() : v));
-  const ev = /"MatchCreated"[^\]]*?"key":"id","value":"(\d+)"/.exec(s);
+  const ev = new RegExp(`"MatchCreated"[^\\]]*?"key":"id","value":"(${ID})"`).exec(s);
   if (ev) return ev[1];
   const data = result?.deliver_tx?.ResponseBase?.Data ?? result?.data?.deliver_tx?.ResponseBase?.Data ??
     result?.tx_result?.ResponseBase?.Data;
   if (data) {
-    const m = /\("(\d+)" string\)/.exec(atob(data));
+    const m = new RegExp(`\\("(${ID})" string\\)`).exec(atob(data));
     if (m) return m[1];
   }
   return null;
@@ -323,7 +328,7 @@ export async function sessionBudget(prov, master, sessionWallet) {
 
 /** House Bot level a match requested at creation: 0 none, 1 Easy, 2 Medium, 3 Hard. */
 export async function botLevel(net, id) {
-  if (!/^[0-9]{1,20}$/.test(id)) return 0;
+  if (!MATCH_ID_RE.test(id)) return 0;
   const out = await abciQuery(net, "vm/qeval", `${REALM}.BotLevel("${id}")`);
   const m = /^\((\d+) uint8\)/.exec(out);
   return m ? Number(m[1]) : 0;
@@ -349,7 +354,7 @@ async function evalExpr(net, expr) {
 
 /** {pending, creatorSeat, side} for a match. */
 export async function seatInfo(net, id) {
-  if (!/^[0-9]{1,20}$/.test(id)) return { pending: false, creatorSeat: 0, side: 1 };
+  if (!MATCH_ID_RE.test(id)) return { pending: false, creatorSeat: 0, side: 1 };
   const [p, c, s] = await Promise.all([
     evalExpr(net, `CoinPending("${id}")`),
     evalExpr(net, `CreatorSeat("${id}")`),

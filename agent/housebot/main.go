@@ -11,7 +11,9 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"math/rand"
 	"os"
+	"path/filepath"
 	"sort"
 	"time"
 
@@ -33,9 +35,38 @@ type bot struct {
 	maxGames  int
 	gasFee    string
 	gasWanted int64
-	games     map[string]int // match ID -> search depth for that match
+	games     map[string]*game // matches this bot is in
 	dryRun    bool
+	rng       *rand.Rand
+	memory    *engine.LossMemory // Hard only: positions/moves from lost games
 }
+
+// game is the bot's bookkeeping for one match.
+type game struct {
+	level    int             // requested level (0 = unflagged open match)
+	played   []engine.Played // Hard: the bot's decisions, for the loss memory
+	recorded bool            // loss already written to memory
+}
+
+// searcher returns the move chooser for a level. Every level breaks ties
+// between equally good moves at random, so rematches do not replay the same
+// game. Only Hard gets the smarter feature: a loss memory that steers it
+// away from moves that already lost from the same position.
+func (b *bot) searcher(level int) engine.Searcher {
+	switch level {
+	case 1:
+		return engine.Searcher{Depth: 1, Rand: b.rng}
+	case 2:
+		return engine.Searcher{Depth: 3, Rand: b.rng}
+	case 3:
+		return engine.Searcher{Depth: 5, Rand: b.rng, Memory: b.memory, Margin: hardMargin}
+	}
+	return engine.Searcher{Depth: b.depth, Rand: b.rng}
+}
+
+// hardMargin: how far below the best score (in evaluation points; one
+// Control Zone square is 15) Hard may go to avoid a move that lost before.
+const hardMargin = 15
 
 func main() {
 	var (
@@ -52,6 +83,7 @@ func main() {
 		gasFee    = flag.String("gas-fee", "20000ugnot", "gas fee per tx")
 		gasWanted = flag.Int64("gas-wanted", 20_000_000, "gas limit per tx")
 		dryRun    = flag.Bool("dry-run", false, "log decisions without sending transactions")
+		memPath   = flag.String("memory", os.ExpandEnv("$HOME/.local/share/tesse-housebot/memory.json"), "Hard mode loss-memory file (empty = in memory only)")
 	)
 	flag.Parse()
 
@@ -71,9 +103,17 @@ func main() {
 	b := &bot{
 		a: arena{c: &gnoclient.Client{Signer: signer, RPCClient: rpc}, realm: *realm}, self: info.GetAddress(),
 		depth: *depth, joinAfter: *joinAfter, maxGames: *maxGames, gasFee: *gasFee, gasWanted: *gasWanted,
-		games: map[string]int{}, dryRun: *dryRun,
+		games: map[string]*game{}, dryRun: *dryRun, rng: rand.New(rand.NewSource(time.Now().UnixNano())),
 	}
-	log.Printf("housebot %s on %s (%s), depth %d", b.self, *chainID, *realm, b.depth)
+	if *memPath != "" {
+		if err := os.MkdirAll(filepath.Dir(*memPath), 0o700); err != nil {
+			log.Fatalf("memory dir: %v", err)
+		}
+	}
+	if b.memory, err = engine.NewLossMemory(*memPath); err != nil {
+		log.Fatalf("memory: %v", err)
+	}
+	log.Printf("housebot %s on %s (%s); Easy d1, Medium d3, Hard d5 + loss memory (%d positions in %s)", b.self, *chainID, *realm, b.memory.Size(), *memPath)
 	for {
 		if err := b.tick(); err != nil {
 			log.Printf("tick: %v", err)
@@ -113,18 +153,15 @@ func (b *bot) tick() error {
 				log.Printf("bot level %s: %v", id, err)
 				continue
 			}
-			depth := b.depth
-			if level > 0 {
-				depth = levelDepth[level] // requested: join right away
-			} else if height-m.LastMoveHeight < b.joinAfter {
+			if level == 0 && height-m.LastMoveHeight < b.joinAfter {
 				continue // give humans time to find each other first
 			}
 			if err := b.call("JoinMatch", id, "1", "0", ""); err != nil { // Coach mode: counts as Human vs Agent
 				log.Printf("join %s: %v", id, err)
 				continue
 			}
-			log.Printf("joined %s at depth %d (requested level %d)", id, depth, level)
-			b.games[id] = depth
+			log.Printf("joined %s (level %d)", id, level)
+			b.games[id] = &game{level: level}
 			if len(b.games) >= b.maxGames {
 				break
 			}
@@ -161,6 +198,13 @@ func (b *bot) step(id string, height int64) error {
 	case me == 0:
 		delete(b.games, id)
 	case m.Winner != "":
+		if g := b.games[id]; g.level == 3 && !g.recorded && m.Winner != b.self.String() {
+			if err := b.memory.RecordLoss(g.played); err != nil {
+				log.Printf("memory: %v", err)
+			}
+			g.recorded = true
+			log.Printf("match %s lost: remembered %d decisions (memory now %d positions)", id, len(g.played), b.memory.Size())
+		}
 		if height > m.LastMoveHeight+pruneDelay {
 			if err := b.call("PruneMatch", id); err != nil {
 				return err
@@ -178,17 +222,12 @@ func (b *bot) step(id string, height int64) error {
 	return nil
 }
 
-// levelDepth maps the CreateMatchVsBot level (1 Easy, 2 Medium, 3 Hard) to a
-// search depth.
-var levelDepth = map[int]int{1: 1, 2: 3, 3: 5}
-
-func (b *bot) move(m *Match, depth int) error {
-	if depth <= 0 {
-		depth = b.depth
-	}
+func (b *bot) move(m *Match, g *game) error {
 	s := m.State()
 	start := time.Now()
-	mv := engine.BestMove(&s, depth)
+	sr := b.searcher(g.level)
+	depth := sr.Depth
+	mv := sr.Choose(&s)
 	chain, err := b.a.chainLegalMoves(m.ID)
 	if err != nil {
 		return err
@@ -201,10 +240,16 @@ func (b *bot) move(m *Match, depth int) error {
 		mv = chain[0]
 	}
 	log.Printf("match %s turn %d: %+v (depth %d, searched in %s)", m.ID, m.TurnCount+1, mv, depth, time.Since(start).Round(time.Millisecond))
+	var err2 error
 	if mv.IsFortify {
-		return b.call("Fortify", m.ID, itoa(mv.FromX), itoa(mv.FromY))
+		err2 = b.call("Fortify", m.ID, itoa(mv.FromX), itoa(mv.FromY))
+	} else {
+		err2 = b.call("PlayMove", m.ID, itoa(mv.FromX), itoa(mv.FromY), itoa(mv.ToX), itoa(mv.ToY))
 	}
-	return b.call("PlayMove", m.ID, itoa(mv.FromX), itoa(mv.FromY), itoa(mv.ToX), itoa(mv.ToY))
+	if err2 == nil && g.level == 3 {
+		g.played = append(g.played, engine.Played{Key: engine.PositionKey(&s), Move: mv})
+	}
+	return err2
 }
 
 func contains(ms []engine.Move, mv engine.Move) bool {

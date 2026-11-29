@@ -12,7 +12,7 @@ const META_KEY = "tesse.session";
 const params = new URLSearchParams(location.search);
 const state = {
   netName: params.get("net") === "local" ? "local" : "onyx",
-  matchId: (params.get("match") || "").replace(/\D/g, "").slice(0, 20) || null,
+  matchId: (params.get("match") || "").replace(/[^0-9a-zA-Z]/g, "").slice(0, 20) || null,
   master: null,
   wallet: null, // session wallet
   prov: null,
